@@ -1,6 +1,7 @@
 import type { Comparison } from './diff.ts';
 import type { DocumentData, Source } from './document.ts';
 import type { Match } from './search.ts';
+import type { MessageSchema } from '../i18n/workbench.ts';
 
 export type Transform = 'format' | 'minify' | 'escape' | 'unescape';
 
@@ -14,8 +15,11 @@ export interface SearchResult {
   position?: Position;
 }
 
+export type ErrorCode = keyof MessageSchema['errors'];
+
 export interface Failure {
-  message: string;
+  code: ErrorCode;
+  params?: Record<string, number>;
   offset?: number;
   line?: number;
   column?: number;

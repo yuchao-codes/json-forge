@@ -1,0 +1,8 @@
+{
+  "extensionDescription": {
+    "message": "在浏览器本地格式化、压缩、搜索和比较 JSON。"
+  },
+  "actionTitle": {
+    "message": "打开 JSON Forge"
+  }
+}

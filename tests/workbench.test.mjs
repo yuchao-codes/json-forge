@@ -22,18 +22,22 @@ test('formats JSON without replacing number spellings, duplicate keys or escape 
 test('strict syntax rejects malformed numbers, strings, delimiters and extra values', () => {
   for (const text of ['{} []', '[1,]', '{"a":1,}', '/*comment*/{}', '01', '-01', '1.', '1e+',
     '"bad\\x"', '"bad\\u1z00"', '"a\tb"', '\u00a0false', '[}', '{"k" 4}', '', '{}\u0000']) {
-    assert.throws(() => rewriteJson(text, false), (error) => error.line >= 1 && error.column >= 1, text);
+    assert.throws(() => rewriteJson(text, false), (error) => error.detail?.line >= 1 && error.detail?.column >= 1, text);
   }
-  assert.throws(() => rewriteJson('{\r\n  "k": }', true), { line: 2, column: 8, offset: 10 });
-  assert.throws(() => rewriteJson('['.repeat(4500) + ']'.repeat(4500), true), /嵌套深度/);
+  assert.throws(() => rewriteJson('{\r\n  "k": }', true), {
+    detail: { code: 'invalidValue', line: 2, column: 8, offset: 10 },
+  });
+  assert.throws(() => rewriteJson('['.repeat(4500) + ']'.repeat(4500), true), {
+    detail: { code: 'depthLimit', params: { limit: 4096 } },
+  });
 });
 
 test('unescapes exactly once and retains arbitrary string contents', () => {
   const text = '引号"\\ \r\n\t😃\u0000\ud800 ';
   assert.equal(unescapeText(escapeText(text)), text);
   assert.equal(unescapeText(JSON.stringify(JSON.stringify(text))), JSON.stringify(text));
-  assert.throws(() => unescapeText('{"k":"x"}'), /JSON 字符串/);
-  assert.throws(() => unescapeText('"\\q"'), /JSON 字符串/);
+  assert.throws(() => unescapeText('{"k":"x"}'), { detail: { code: 'invalidJsonString' } });
+  assert.throws(() => unescapeText('"\\q"'), { detail: { code: 'invalidJsonString' } });
 });
 
 test('large escaping is byte-for-byte equivalent across a surrogate-pair boundary', () => {
@@ -59,7 +63,9 @@ test('large documents retain all text and only require wrapping if a line is lon
     assert.equal(data.wrapColumns, wrapColumns);
     assert.equal(await readSource(data.source), text);
   }
-  await assert.rejects(readSource(new File([Uint8Array.of(0xc3, 0x28)], 'bad.json')), /UTF-8/);
+  await assert.rejects(readSource(new File([Uint8Array.of(0xc3, 0x28)], 'bad.json')), {
+    detail: { code: 'invalidUtf8' },
+  });
 });
 
 test('revealing a search position unfolds its ancestors while preserving sibling folds', () => {
@@ -87,8 +93,12 @@ test('comparison skips whitespace, marks reordered keys, and exports a real unif
   assert.equal(applyPatch(rewriteJson(left, true), await result.patch.text()), rewriteJson(right, true));
   assert.ok(result.differences.every((difference) => difference.left.from <= difference.left.to
     && difference.right.from <= difference.right.to));
-  await assert.rejects(compareJson(left, '[1,]'), { side: 'right', line: 1, column: 4 });
-  await assert.rejects(compareJson(left, right, { timeout: 1, maxEditLength: 1 }), /对比未完成/);
+  await assert.rejects(compareJson(left, '[1,]'), {
+    detail: { code: 'invalidValue', side: 'right', line: 1, column: 4, offset: 3 },
+  });
+  await assert.rejects(compareJson(left, right, { timeout: 1, maxEditLength: 1 }), {
+    detail: { code: 'diffWorkLimit' },
+  });
 });
 
 test('literal search counts across segment boundaries and keeps original match offsets', async () => {
@@ -134,7 +144,7 @@ test('regex search supports line anchors, case options and lookarounds across th
   await spanning.build(() => true);
   assert.equal(spanning.total, 1);
   assert.deepEqual(spanning.at(0), { from: boundary - 4, to: text.length - 1 });
-  assert.throws(() => new TextSearch(text, '[', true, true), /正则表达式无效/);
+  assert.throws(() => new TextSearch(text, '[', true, true), { detail: { code: 'invalidRegex' } });
 });
 
 test('regex empty matches advance across Unicode characters and can be revisited', async () => {

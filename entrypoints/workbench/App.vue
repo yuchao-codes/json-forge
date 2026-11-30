@@ -2,8 +2,11 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { Text } from '@codemirror/state';
 import DocumentPane from '@/components/DocumentPane.vue';
+import { localeNames } from '@/lib/i18n/locale';
+import { useWorkbenchI18n } from '@/lib/i18n/workbench';
+import type { MessageSchema } from '@/lib/i18n/workbench';
 import {
-  downloadBlob, hasIsolatedSurrogates, MAX_INLINE_PASTE, MAX_OUTPUT_BYTES, readSource,
+  downloadBlob, hasIsolatedSurrogates, MAX_INLINE_PASTE, MAX_OUTPUT_BYTES, readSource, WorkbenchError,
 } from '@/lib/workbench/document';
 import type { DocumentData, Source } from '@/lib/workbench/document';
 import type { Comparison } from '@/lib/workbench/diff';
@@ -33,12 +36,13 @@ interface ViewPosition {
   kind: FocusKind;
 }
 
+type Notice =
+  | { key: keyof MessageSchema['status']; count?: number }
+  | { failure: Failure; slot?: Slot };
+
+const { t, n, locale } = useWorkbenchI18n();
 const emptyDocument: EditorDocument = { text: Text.empty, wrapColumns: 0 };
-const titles: Record<Slot, string> = { input: '原始输入', output: '转换结果', left: '左侧 JSON', right: '右侧 JSON' };
-const actions: { key: Transform; label: string }[] = [
-  { key: 'format', label: '格式化' }, { key: 'minify', label: '压缩' },
-  { key: 'escape', label: '转义' }, { key: 'unescape', label: '反转义' },
-];
+const actions: Transform[] = ['format', 'minify', 'escape', 'unescape'];
 const mode = ref<Mode>('transform');
 const documents = shallowReactive<Record<Slot, Document>>({
   input: { data: emptyDocument }, output: { data: emptyDocument },
@@ -55,7 +59,24 @@ const comparison = shallowRef<EditorComparison>();
 const outputName = ref('');
 let outputEdited = false;
 const differenceIndex = ref(-1);
-const notice = shallowRef<{ message: string; error?: boolean; slot?: Slot; offset?: number }>();
+const notice = shallowRef<Notice>();
+const noticeError = computed(() => notice.value && 'failure' in notice.value ? notice.value : undefined);
+const noticeMessage = computed(() => {
+  const current = notice.value;
+  if (!current) return '';
+  if ('failure' in current) {
+    const { failure, slot } = current;
+    const { line, column } = failure;
+    const message = failureMessage(failure);
+    const located = line !== undefined && column !== undefined
+      ? t('status.withLocation', { message, location: t('status.location', { line: n(line), column: n(column) }) })
+      : message;
+    return slot ? t('status.inPane', { pane: t(`panes.${slot}`), message: located }) : located;
+  }
+  return current.count === undefined
+    ? t(`status.${current.key}`)
+    : t(`status.${current.key}`, { formattedCount: n(current.count) }, current.count);
+});
 const currentPanes = computed<Slot[]>(() => mode.value === 'transform' ? ['input', 'output'] : ['left', 'right']);
 const pendingImport = computed(() => currentPanes.value.some((slot) => importing[slot] !== undefined));
 const activePane = ref<Slot>('input');
@@ -82,10 +103,10 @@ function clearComparison() {
   delete view.right;
 }
 
-function cancelOperation(message = '操作已取消。') {
+function cancelOperation() {
   engine.cancel();
   active.value = undefined;
-  notice.value = { message };
+  notice.value = { key: 'cancelled' };
 }
 
 function cancelSlotOperation(slot: Slot) {
@@ -129,17 +150,29 @@ function clearDocument(slot: Slot) {
 }
 
 function describe(error: unknown): Failure {
-  if (error instanceof JobFailure) return error.detail;
-  return { message: error instanceof Error ? error.message : '操作失败，请重试。' };
+  if (error instanceof JobFailure || error instanceof WorkbenchError) return error.detail;
+  return { code: 'operationFailed' };
+}
+
+function failureMessage({ code, params }: Failure): string {
+  const values = Object.fromEntries(Object.entries(params ?? {}).map(([key, value]) => [key, n(value)]));
+  return t(`errors.${code}`, values);
+}
+
+function positionLabel(current: number, total: number): string {
+  return t('ui.progress', { current: n(current), total: n(total) });
 }
 
 function report(error: unknown, defaultSlot?: Slot) {
   if (wasCancelled(error)) return;
-  const { message, line, column, offset, side } = describe(error);
-  const slot = side ?? defaultSlot;
-  const position = line ? ' 第 ' + line + ' 行，第 ' + column + ' 列。' : '';
-  notice.value = { message: (slot ? titles[slot] + ' · ' : '') + message + position,
-    error: true, slot, offset };
+  const failure = describe(error);
+  notice.value = { failure, slot: failure.side ?? defaultSlot };
+}
+
+function locateError() {
+  const current = noticeError.value;
+  const offset = current?.failure.offset;
+  if (current?.slot && offset !== undefined) showPosition(current.slot, { from: offset, to: offset + 1 }, 'error');
 }
 
 async function loadDocument(slot: Slot, source: Source, name?: string) {
@@ -167,7 +200,7 @@ function cancelCurrent() {
     if (importing[slot] === undefined) continue;
     importers[slot].cancel();
     delete importing[slot];
-    notice.value = { message: '已取消导入。' };
+    notice.value = { key: 'importCancelled' };
   }
 }
 
@@ -188,7 +221,7 @@ async function transform(operation: Transform) {
     const extension = operation === 'format' || operation === 'minify' ? '.json' : '.txt';
     const base = original.name?.replace(/\.[^.]+$/, '') || 'json-forge';
     outputName.value = base + '-' + operation + extension;
-    notice.value = { message: '已' + actions.find((action) => action.key === operation)?.label + '。' };
+    notice.value = { key: operation };
   } catch (error) {
     if (active.value === ticket) report(error, 'input');
   } finally {
@@ -210,7 +243,8 @@ async function compare() {
     const [leftData, rightData] = await Promise.all([prepareDocument(result.left), prepareDocument(result.right)]);
     if (active.value !== ticket || documents.left !== left || documents.right !== right) return;
     comparison.value = { ...result, left: leftData, right: rightData };
-    notice.value = { message: result.differences.length ? '找到 ' + result.differences.length + ' 处差异。' : '两侧内容相同。' };
+    const count = result.differences.length;
+    notice.value = count ? { key: 'differences', count } : { key: 'identical' };
     if (result.differences.length) navigateDifference(0);
   } catch (error) {
     if (active.value === ticket) report(error);
@@ -273,9 +307,10 @@ async function copy() {
     } else {
       await navigator.clipboard.write([new ClipboardItem({ 'text/plain': source.slice(0, source.size, 'text/plain') })]);
     }
-    notice.value = { message: '已复制完整结果。' };
-  } catch {
-    notice.value = { message: '浏览器无法写入剪贴板，可下载完整结果。', error: true };
+    notice.value = { key: 'copied' };
+  } catch (error) {
+    if (error instanceof JobFailure || error instanceof WorkbenchError) report(error, 'output');
+    else notice.value = { failure: { code: 'clipboard' } };
   }
 }
 
@@ -288,7 +323,11 @@ const useRegex = ref(false);
 const REGEX_TIMEOUT = 5000;
 const matchTotal = ref<number>();
 const matchIndex = ref(-1);
-const searchState = ref('');
+const searchState = shallowRef<'searching' | 'noMatches' | Failure>();
+const searchMessage = computed(() => {
+  const state = searchState.value;
+  return typeof state === 'string' ? t(`search.${state}`) : state ? failureMessage(state) : '';
+});
 const searchData = computed(() => visibleData(searchTarget.value));
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchGeneration = 0;
@@ -308,14 +347,14 @@ watch([searchOpen, searchTarget, searchData, query, caseSensitive, useRegex], ()
   for (const slot of currentPanes.value) {
     if (view[slot]?.kind === 'search') delete view[slot];
   }
-  searchState.value = '';
+  searchState.value = undefined;
   if (!searchOpen.value || !query.value) return;
   const slot = searchTarget.value;
   const data = searchData.value;
   const keyword = query.value;
   const exact = caseSensitive.value;
   const regex = useRegex.value;
-  searchState.value = '搜索中…';
+  searchState.value = 'searching';
   searchTimer = setTimeout(async () => {
     try {
       const result = await searchWorker.run('search', {
@@ -323,10 +362,10 @@ watch([searchOpen, searchTarget, searchData, query, caseSensitive, useRegex], ()
       }, regex ? REGEX_TIMEOUT : 30000);
       if (generation !== searchGeneration) return;
       matchTotal.value = result.total;
-      searchState.value = result.total ? '' : '无匹配';
+      searchState.value = result.total ? undefined : 'noMatches';
       if (result.position) presentMatch(slot, result.position);
     } catch (error) {
-      if (generation === searchGeneration && !wasCancelled(error)) searchState.value = describe(error).message;
+      if (generation === searchGeneration && !wasCancelled(error)) searchState.value = describe(error);
     }
   }, 100);
 }, { flush: 'sync' });
@@ -346,7 +385,7 @@ async function navigateSearch(direction: number) {
       matchTotal.value = undefined;
       matchIndex.value = -1;
       if (view[slot]?.kind === 'search') delete view[slot];
-      searchState.value = describe(error).message;
+      searchState.value = describe(error);
     }
   }
 }
@@ -390,74 +429,79 @@ onUnmounted(() => {
   <main class="workbench">
     <header class="masthead">
       <div class="brand"><span class="brand-mark" aria-hidden="true">{ }</span><h1>JSON Forge</h1></div>
-      <nav class="mode-switch" aria-label="工作台模式">
-        <button type="button" :aria-pressed="mode === 'transform'" @click="setMode('transform')">转换</button>
-        <button type="button" :aria-pressed="mode === 'compare'" @click="setMode('compare')">Diff 对比</button>
+      <nav class="mode-switch" :aria-label="t('ui.mode')">
+        <button type="button" :aria-pressed="mode === 'transform'" @click="setMode('transform')">{{ t('ui.transform') }}</button>
+        <button type="button" :aria-pressed="mode === 'compare'" @click="setMode('compare')">{{ t('ui.compareMode') }}</button>
       </nav>
-      <button type="button" class="search-toggle" aria-keyshortcuts="Control+F Meta+F" @click="openSearch">
-        搜索 <kbd>Ctrl / ⌘ + F</kbd>
-      </button>
+      <div class="header-actions">
+        <button type="button" class="search-toggle" aria-keyshortcuts="Control+F Meta+F" @click="openSearch">
+          {{ t('search.open') }} <kbd>Ctrl / ⌘ + F</kbd>
+        </button>
+        <select v-model="locale" :aria-label="t('ui.language')">
+          <option v-for="(name, code) in localeNames" :key="code" :value="code" :lang="code">{{ name }}</option>
+        </select>
+      </div>
     </header>
 
-    <div class="toolbar" aria-label="文档操作">
+    <div class="toolbar" :aria-label="t('ui.toolbar')">
       <template v-if="mode === 'transform'">
         <div class="toolbar-group">
-          <button v-for="action in actions" :key="action.key" type="button"
-            :class="{ primary: action.key === 'format' }" :disabled="!!active || pendingImport" @click="transform(action.key)">
-            {{ action.label }}
+          <button v-for="action in actions" :key="action" type="button"
+            :class="{ primary: action === 'format' }" :disabled="!!active || pendingImport" @click="transform(action)">
+            {{ t(`actions.${action}`) }}
           </button>
         </div>
         <div class="toolbar-group export">
-          <button type="button" :disabled="!outputName || !!importing.output" @click="copy">复制结果</button>
-          <button type="button" :disabled="!outputName || !!importing.output" @click="downloadResult">下载结果</button>
+          <button type="button" :disabled="!outputName || !!importing.output" @click="copy">{{ t('ui.copy') }}</button>
+          <button type="button" :disabled="!outputName || !!importing.output" @click="downloadResult">{{ t('ui.download') }}</button>
         </div>
       </template>
       <template v-else>
         <div class="toolbar-group">
-          <button class="primary" type="button" :disabled="!!active || pendingImport" @click="compare">比较 JSON</button>
+          <button class="primary" type="button" :disabled="!!active || pendingImport" @click="compare">{{ t('ui.compare') }}</button>
           <template v-if="comparison?.differences.length">
-            <button type="button" @click="navigateDifference(differenceIndex - 1)">上一处差异</button>
-            <span class="position-label">{{ differenceIndex + 1 }} / {{ comparison.differences.length }}</span>
-            <button type="button" @click="navigateDifference(differenceIndex + 1)">下一处差异</button>
+            <button type="button" @click="navigateDifference(differenceIndex - 1)">{{ t('ui.previousDiff') }}</button>
+            <span class="position-label">{{ positionLabel(differenceIndex + 1, comparison.differences.length) }}</span>
+            <button type="button" @click="navigateDifference(differenceIndex + 1)">{{ t('ui.nextDiff') }}</button>
           </template>
         </div>
         <div class="toolbar-group export">
           <button type="button" :disabled="!comparison?.patch"
-            @click="comparison?.patch && download(comparison.patch, 'json-forge.diff')">下载 Diff</button>
+            @click="comparison?.patch && download(comparison.patch, 'json-forge.diff')">{{ t('ui.downloadDiff') }}</button>
         </div>
       </template>
-      <button v-if="active || pendingImport" type="button" @click="cancelCurrent">取消操作</button>
+      <button v-if="active || pendingImport" type="button" @click="cancelCurrent">{{ t('ui.cancel') }}</button>
     </div>
 
-    <div v-if="searchOpen" class="search-bar" role="search" aria-label="全文搜索">
-      <select v-model="searchTarget" aria-label="搜索范围">
-        <option v-for="pane in currentPanes" :key="pane" :value="pane">{{ titles[pane] }}</option>
+    <div v-if="searchOpen" class="search-bar" role="search" :aria-label="t('search.label')">
+      <select v-model="searchTarget" :aria-label="t('search.scope')">
+        <option v-for="pane in currentPanes" :key="pane" :value="pane">{{ t(`panes.${pane}`) }}</option>
       </select>
-      <input ref="searchInput" v-model="query" type="search" maxlength="1024" aria-label="搜索词"
-        :placeholder="useRegex ? '输入正则表达式' : '查找文本'"
+      <input ref="searchInput" v-model="query" type="search" maxlength="1024" :aria-label="t('search.query')"
+        :placeholder="t(useRegex ? 'search.regexPlaceholder' : 'search.textPlaceholder')"
         @keydown.enter.prevent="navigateSearch($event.shiftKey ? -1 : 1)">
-      <label class="search-option"><input v-model="caseSensitive" type="checkbox">区分大小写</label>
-      <label class="search-option"><input v-model="useRegex" type="checkbox">正则</label>
-      <span aria-live="polite" class="position-label">{{ searchState || (matchTotal ? (matchIndex + 1) + ' / ' + matchTotal : '') }}</span>
-      <button type="button" :disabled="!matchTotal" @click="navigateSearch(-1)">上一处</button>
-      <button type="button" :disabled="!matchTotal" @click="navigateSearch(1)">下一处</button>
-      <button type="button" @click="searchOpen = false">关闭</button>
+      <label class="search-option"><input v-model="caseSensitive" type="checkbox">{{ t('search.caseSensitive') }}</label>
+      <label class="search-option"><input v-model="useRegex" type="checkbox">{{ t('search.regex') }}</label>
+      <span aria-live="polite" class="position-label">{{ searchMessage || (matchTotal ? positionLabel(matchIndex + 1, matchTotal) : '') }}</span>
+      <button type="button" :disabled="!matchTotal" @click="navigateSearch(-1)">{{ t('search.previous') }}</button>
+      <button type="button" :disabled="!matchTotal" @click="navigateSearch(1)">{{ t('search.next') }}</button>
+      <button type="button" @click="searchOpen = false">{{ t('search.close') }}</button>
     </div>
 
-    <div class="status" :class="{ 'status-error': notice?.error }" role="status">
-      <template v-if="active || pendingImport"><span class="busy-dot"></span>{{ pendingImport ? '正在打开文档…' : '正在处理…' }}</template>
+    <div class="status" :class="{ 'status-error': noticeError }" role="status">
+      <template v-if="active || pendingImport"><span class="busy-dot"></span>{{ t(pendingImport ? 'status.opening' : 'status.working') }}</template>
       <template v-else-if="notice">
-        {{ notice.message }}
-        <button v-if="notice.slot && notice.offset !== undefined" type="button" class="text-button"
-          @click="showPosition(notice.slot!, { from: notice.offset!, to: notice.offset! + 1 }, 'error')">
-          定位
+        {{ noticeMessage }}
+        <button v-if="noticeError?.slot && noticeError.failure.offset !== undefined" type="button" class="text-button"
+          @click="locateError">
+          {{ t('ui.locate') }}
         </button>
       </template>
-      <template v-else>{{ mode === 'transform' ? '粘贴文本或打开本地文件。' : '添加两份 JSON 以比较差异。' }}</template>
+      <template v-else>{{ t(mode === 'transform' ? 'status.transformHint' : 'status.compareHint') }}</template>
     </div>
 
     <div class="panes">
-      <DocumentPane v-for="pane in currentPanes" :key="pane" :title="titles[pane]"
+      <DocumentPane v-for="pane in currentPanes" :key="pane" :title="t(`panes.${pane}`)"
         :text="visibleData(pane).text" :wrap-columns="visibleData(pane).wrapColumns" :file-name="documents[pane].name"
         :allow-file="pane !== 'output'"
         :changes="pane === 'left' || pane === 'right' ? differenceMarks[pane] : undefined"

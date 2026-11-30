@@ -1,4 +1,5 @@
-import { MAX_OUTPUT_BYTES, WorkbenchError, positionError } from './document.ts';
+import { MAX_OUTPUT_BYTES, WorkbenchError, outputSizeError, positionError } from './document.ts';
+import type { ErrorCode } from './protocol.ts';
 
 type State =
   | 'root' | 'done'
@@ -15,21 +16,21 @@ function stringEnd(text: string, start: number): number {
   stringSpecial.lastIndex = start + 1;
   for (let match = stringSpecial.exec(text); match; match = stringSpecial.exec(text)) {
     if (match[0] === '"') return match.index + 1;
-    if (match[0] !== '\\') throw positionError(text, match.index, '字符串中存在未转义的控制字符。');
+    if (match[0] !== '\\') throw positionError(text, match.index, 'unescapedControl');
     const escapeIndex = match.index + 1;
     const escape = text[escapeIndex];
     if (escape === 'u') {
       unicodeEscape.lastIndex = escapeIndex + 1;
-      if (!unicodeEscape.test(text)) throw positionError(text, escapeIndex, '无效的 Unicode 转义。');
+      if (!unicodeEscape.test(text)) throw positionError(text, escapeIndex, 'invalidUnicodeEscape');
       stringSpecial.lastIndex = unicodeEscape.lastIndex;
     } else {
       if (escape === undefined || !'"\\/bfnrt'.includes(escape)) {
-        throw positionError(text, escapeIndex, '无效的字符串转义。');
+        throw positionError(text, escapeIndex, 'invalidEscape');
       }
       stringSpecial.lastIndex = escapeIndex + 1;
     }
   }
-  throw positionError(text, text.length, '字符串缺少结束引号。');
+  throw positionError(text, text.length, 'missingQuote');
 }
 
 export function rewriteJson(text: string, pretty: boolean): string {
@@ -42,7 +43,7 @@ export function rewriteJson(text: string, pretty: boolean): string {
 
   function append(value: string) {
     size += value.length;
-    if (size > MAX_OUTPUT_BYTES) throw new WorkbenchError('输出超过 96 MiB 的处理上限。');
+    if (size > MAX_OUTPUT_BYTES) throw outputSizeError();
     if (value.length >= 65536) {
       if (buffer) chunks.push(buffer);
       chunks.push(value);
@@ -62,14 +63,14 @@ export function rewriteJson(text: string, pretty: boolean): string {
     append(indents[depth]);
   }
 
-  function fail(message: string): never {
-    throw positionError(text, offset, message);
+  function fail(code: ErrorCode): never {
+    throw positionError(text, offset, code);
   }
 
   function value() {
     const char = text[offset];
     if (char === '{' || char === '[') {
-      if (stack.length > MAX_DEPTH) throw new WorkbenchError('JSON 嵌套深度超过 ' + MAX_DEPTH + ' 层。');
+      if (stack.length > MAX_DEPTH) throw new WorkbenchError('depthLimit', { params: { limit: MAX_DEPTH } });
       stack.push(char === '{' ? 'keyOrClose' : 'valueOrClose');
       append(char);
       offset++;
@@ -86,7 +87,7 @@ export function rewriteJson(text: string, pretty: boolean): string {
       offset += 4;
     } else {
       numberAt.lastIndex = offset;
-      if (!numberAt.test(text)) fail('此处需要有效的 JSON 值。');
+      if (!numberAt.test(text)) fail('invalidValue');
       offset = numberAt.lastIndex;
     }
     append(text.slice(start, offset));
@@ -116,7 +117,7 @@ export function rewriteJson(text: string, pretty: boolean): string {
         break;
       case 'keyOrClose':
       case 'key': {
-        if (char !== '"') fail('此处需要双引号包裹的对象键。');
+        if (char !== '"') fail('invalidObjectKey');
         indent(depth);
         const end = stringEnd(text, offset);
         append(text.slice(offset, end));
@@ -125,7 +126,7 @@ export function rewriteJson(text: string, pretty: boolean): string {
         break;
       }
       case 'colon':
-        if (char !== ':') fail('对象键后缺少冒号。');
+        if (char !== ':') fail('missingColon');
         append(pretty ? ': ' : ':');
         offset++;
         stack[depth] = 'propertyValue';
@@ -142,16 +143,16 @@ export function rewriteJson(text: string, pretty: boolean): string {
         break;
       case 'objectNext':
       case 'arrayNext':
-        if (char !== ',') fail('此处需要逗号或闭合符号。');
+        if (char !== ',') fail(state === 'objectNext' ? 'missingObjectDelimiter' : 'missingArrayDelimiter');
         append(',');
         offset++;
         stack[depth] = state === 'objectNext' ? 'key' : 'arrayValue';
         break;
       case 'done':
-        fail('JSON 只能包含一个顶层值。');
+        fail('extraRootValue');
     }
   }
-  if (stack.length !== 1 || stack[0] !== 'done') fail('JSON 输入不完整。');
+  if (stack.length !== 1 || stack[0] !== 'done') fail('incompleteJson');
   chunks.push(buffer);
   return chunks.join('');
 }
@@ -165,7 +166,7 @@ export function unescapeText(text: string): string {
       // Report malformed literals and non-string input with the same guidance.
     }
   }
-  throw new WorkbenchError('请输入带双引号的合法 JSON 字符串。');
+  throw new WorkbenchError('invalidJsonString');
 }
 
 export function escapeText(text: string): string {
@@ -180,7 +181,7 @@ export function escapeText(text: string): string {
     if (boundary >= 0xdc00 && boundary <= 0xdfff) end++;
     const fragment = JSON.stringify(text.slice(offset, end)).slice(1, -1);
     size += encoder.encodeInto(fragment, bytes).written;
-    if (size > MAX_OUTPUT_BYTES) throw new WorkbenchError('输出超过 96 MiB 的处理上限。');
+    if (size > MAX_OUTPUT_BYTES) throw outputSizeError();
     fragments.push(fragment);
     offset = end;
   }

@@ -1,3 +1,5 @@
+import type { ErrorCode, Failure } from './protocol.ts';
+
 export const MIB = 1024 * 1024;
 export const MAX_INPUT_BYTES = 64 * MIB;
 export const MAX_OUTPUT_BYTES = 96 * MIB;
@@ -31,17 +33,11 @@ export function documentWrapColumns(text: string): number {
 }
 
 export class WorkbenchError extends Error {
-  readonly offset?: number;
-  readonly line?: number;
-  readonly column?: number;
-  readonly side?: 'left' | 'right';
+  readonly detail: Failure;
 
-  constructor(message: string, offset?: number, line?: number, column?: number, side?: 'left' | 'right') {
-    super(message);
-    this.offset = offset;
-    this.line = line;
-    this.column = column;
-    this.side = side;
+  constructor(code: ErrorCode, detail: Omit<Failure, 'code'> = {}) {
+    super(code);
+    this.detail = { ...detail, code };
   }
 }
 
@@ -65,22 +61,26 @@ export async function readSource(source: Source, maxBytes = MAX_INPUT_BYTES): Pr
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: !(source instanceof File) }).decode(data);
   } catch {
-    throw new WorkbenchError('无法读取文件。请选择有效的 UTF-8 文本。');
+    throw new WorkbenchError('invalidUtf8');
   }
 }
 
 function sizeError(maxBytes: number): WorkbenchError {
-  return new WorkbenchError('文档超过 ' + (maxBytes / MIB) + ' MiB 的处理上限。');
+  return new WorkbenchError('documentTooLarge', { params: { limit: maxBytes / MIB } });
+}
+
+export function outputSizeError(): WorkbenchError {
+  return new WorkbenchError('outputTooLarge', { params: { limit: MAX_OUTPUT_BYTES / MIB } });
 }
 
 export function makeDocument(text: string, type = 'text/plain'): DocumentData {
   const wrapColumns = documentWrapColumns(text);
   if (!text.isWellFormed()) {
-    if ((text.length + 1) * 2 > MAX_OUTPUT_BYTES) throw new WorkbenchError('输出超过 96 MiB 的处理上限。');
+    if ((text.length + 1) * 2 > MAX_OUTPUT_BYTES) throw outputSizeError();
     return { source: downloadBlob(text), wrapColumns };
   }
   const blob = new Blob([text], { type });
-  if (blob.size > MAX_OUTPUT_BYTES) throw new WorkbenchError('输出超过 96 MiB 的处理上限。');
+  if (blob.size > MAX_OUTPUT_BYTES) throw outputSizeError();
   return { source: text.length <= MAX_INLINE_PASTE ? text : blob, wrapColumns };
 }
 
@@ -100,7 +100,7 @@ export function downloadBlob(source: Source): Blob {
   return new Blob([bytes], { type: UTF16_TEXT });
 }
 
-export function positionError(text: string, offset: number, message: string): WorkbenchError {
+export function positionError(text: string, offset: number, code: ErrorCode): WorkbenchError {
   let line = 1;
   let lineStart = 0;
   for (let index = 0; index < offset; index++) {
@@ -113,5 +113,5 @@ export function positionError(text: string, offset: number, message: string): Wo
       lineStart = index + 1;
     }
   }
-  return new WorkbenchError(message, offset, line, offset - lineStart + 1);
+  return new WorkbenchError(code, { offset, line, column: offset - lineStart + 1 });
 }

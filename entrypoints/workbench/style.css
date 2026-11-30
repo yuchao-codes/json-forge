@@ -73,7 +73,7 @@ button:disabled { opacity: .42; cursor: default; }
   padding: 0 13px;
 }
 .mode-switch button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.search-toggle { margin-left: auto; }
+.header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 kbd { margin-left: 6px; color: var(--muted); font: 11px Consolas, monospace; }
 .toolbar { flex-wrap: wrap; margin-top: 15px; gap: 8px; }
 .toolbar-group, .pane-actions { gap: 6px; }
@@ -181,4 +181,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .mode-switch button { padding-inline: 7px; }
   .search-toggle kbd { display: none; }
   .panes { grid-template-columns: 1fr; grid-auto-rows: minmax(290px, 47vh); }
+}
+
+@media (max-width: 460px) {
+  .masthead { flex-wrap: wrap; padding-block: 9px; }
+  .mode-switch { min-height: 34px; }
+  .header-actions { margin-left: 0; }
+  .toolbar-group { flex-wrap: wrap; }
 }

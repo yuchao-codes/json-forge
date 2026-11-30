@@ -8,6 +8,7 @@ import type { Extension, Text } from '@codemirror/state';
 import { Decoration, EditorView, keymap, lineNumbers, WidgetType } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
+import { useWorkbenchI18n } from '@/lib/i18n/workbench';
 import { MAX_INLINE_PASTE, wrapColumnsFor } from '@/lib/workbench/document';
 import { jsonFolding, revealFoldedRange } from '@/lib/workbench/folding';
 import type { Match } from '@/lib/workbench/search';
@@ -34,7 +35,9 @@ const emit = defineEmits<{
 
 const host = ref<HTMLDivElement>();
 const chooseFile = ref<HTMLInputElement>();
+const { t, n, locale } = useWorkbenchI18n();
 const wrapping = new Compartment();
+const localization = new Compartment();
 const noWrapping: Extension = [];
 const marksEffect = StateEffect.define<DecorationSet>();
 const searchCaret = new class extends WidgetType {
@@ -105,12 +108,34 @@ function synchronize(previousFocus?: Match) {
   });
 }
 
+function editorLocalization(): Extension {
+  return [
+    EditorView.contentAttributes.of({ 'aria-label': props.title, spellcheck: 'false', tabindex: '0' }),
+    EditorState.phrases.of({
+      'Collapse array': t('editor.collapseArray'),
+      'Collapse object': t('editor.collapseObject'),
+      'Expand array': t('editor.expandArray'),
+      'Expand object': t('editor.expandObject'),
+      'Selection deleted': t('editor.selectionDeleted'),
+      'Control character': t('editor.controlCharacter'),
+      'Folded lines': t('editor.foldedLines'),
+      'Unfolded lines': t('editor.unfoldedLines'),
+      to: t('editor.to'),
+      'folded code': t('editor.foldedCode'),
+      'Fold line': t('editor.foldLine'),
+      'Unfold line': t('editor.unfoldLine'),
+      unfold: t('editor.unfold'),
+      close: t('search.close'),
+    }),
+  ];
+}
+
 function createState() {
   return EditorState.create({
     doc: props.text,
     extensions: [
       EditorState.lineSeparator.of('\n'),
-      EditorView.contentAttributes.of({ 'aria-label': props.title, spellcheck: 'false', tabindex: '0' }),
+      localization.of(editorLocalization()),
       lineNumbers(),
       wrapping.of(props.wrapColumns > 0 ? EditorView.lineWrapping : noWrapping),
       marksField,
@@ -163,6 +188,13 @@ onMounted(() => {
 
 watch(() => [props.text, props.wrapColumns, props.focusRange, props.focusKind, props.changes] as const,
   (_values, previous) => synchronize(previous[2]));
+watch([locale, () => props.title], () => {
+  if (!view) return;
+  const scroll = view.scrollSnapshot();
+  view.dispatch({ effects: localization.reconfigure(editorLocalization()) });
+  // CodeMirror redraws its view when the phrase table changes.
+  view.dispatch({ effects: scroll });
+});
 onUnmounted(() => view?.destroy());
 
 function onFile(event: Event) {
@@ -182,14 +214,14 @@ function onFile(event: Event) {
       </div>
       <div v-if="allowFile || text.length" class="pane-actions">
         <input v-if="allowFile" ref="chooseFile" class="visually-hidden" tabindex="-1" type="file"
-          :aria-label="'打开文件 · ' + title" @change="onFile">
-        <button v-if="allowFile" class="text-button" type="button" @click="chooseFile?.click()">打开文件</button>
-        <button v-if="text.length" class="text-button" type="button" @click="emit('clear')">清空</button>
+          :aria-label="t('ui.openPaneFile', { pane: title })" @change="onFile">
+        <button v-if="allowFile" class="text-button" type="button" @click="chooseFile?.click()">{{ t('ui.openFile') }}</button>
+        <button v-if="text.length" class="text-button" type="button" @click="emit('clear')">{{ t('ui.clear') }}</button>
       </div>
     </header>
     <div ref="host" class="editor-host" :style="{ '--editor-wrap-width': wrapColumns + 'ch' }"></div>
     <footer class="pane-footer">
-      <span>{{ text.length.toLocaleString() }} 字符</span>
+      <span>{{ t('ui.characters', { formattedCount: n(text.length) }, text.length) }}</span>
     </footer>
   </section>
 </template>

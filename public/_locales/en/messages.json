@@ -1,0 +1,8 @@
+{
+  "extensionDescription": {
+    "message": "Format, minify, search, and compare JSON locally in your browser."
+  },
+  "actionTitle": {
+    "message": "Open JSON Forge"
+  }
+}

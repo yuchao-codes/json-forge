@@ -46,7 +46,7 @@ async function dispatch(request: Request): Promise<Result<Command> | undefined> 
     }
     case 'position': {
       const position = locate(request.index);
-      if (!position) throw new WorkbenchError('该匹配已失效，请重新搜索。');
+      if (!position) throw new WorkbenchError('staleMatch');
       return position;
     }
   }
@@ -63,10 +63,7 @@ export function startWorkbenchWorker() {
       const result = await dispatch(data);
       if (result !== undefined) worker.postMessage({ id: data.id, result });
     } catch (error) {
-      const failure: Failure = { message: error instanceof Error ? error.message : '处理文档时出错。' };
-      if (error instanceof WorkbenchError) {
-        Object.assign(failure, { offset: error.offset, line: error.line, column: error.column, side: error.side });
-      }
+      const failure: Failure = error instanceof WorkbenchError ? error.detail : { code: 'processingFailed' };
       worker.postMessage({ id: data.id, error: failure });
     }
   };

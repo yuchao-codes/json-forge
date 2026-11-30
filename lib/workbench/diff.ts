@@ -40,7 +40,8 @@ async function normalize(source: Source, side: 'left' | 'right') {
     return rewriteJson(await readSource(source), true);
   } catch (error) {
     if (error instanceof WorkbenchError) {
-      throw new WorkbenchError(error.message, error.offset, error.line, error.column, side);
+      const { code, ...detail } = error.detail;
+      throw new WorkbenchError(code, { ...detail, side });
     }
     throw error;
   }
@@ -52,12 +53,12 @@ export async function compareJson(leftSource: Source, rightSource: Source,
   const left = await normalize(leftSource, 'left');
   const right = await normalize(rightSource, 'right');
   if (left.length + right.length > 64 * MIB) {
-    throw new WorkbenchError('对比未完成，两侧格式化后的文本超过本次处理预算。');
+    throw new WorkbenchError('diffSizeLimit');
   }
   const patch = left === right ? undefined : structuredPatch('left.json', 'right.json', left, right,
     undefined, undefined, { ...limits, context: 0 });
   if (!patch && left !== right) {
-    throw new WorkbenchError('对比未完成，已达到时间或差异数量上限。');
+    throw new WorkbenchError('diffWorkLimit');
   }
   const hunks = patch?.hunks ?? [];
   const leftRanges = toRanges(left, hunks, 'left');

@@ -53,7 +53,10 @@ async function findClosingBracket(doc: Text, open: number, current: () => boolea
 
 function foldButton(view: EditorView, array: boolean, expanded: boolean, action: (button: HTMLButtonElement) => void) {
   const button = view.dom.ownerDocument.createElement('button');
-  const label = (expanded ? '折叠' : '展开') + (array ? '数组' : '对象');
+  const phrase = expanded
+    ? (array ? 'Collapse array' : 'Collapse object')
+    : (array ? 'Expand array' : 'Expand object');
+  const label = view.state.phrase(phrase);
   button.type = 'button';
   button.className = expanded ? 'json-fold-button' : 'json-fold-button json-fold-placeholder';
   button.textContent = expanded ? '▾' : '…';

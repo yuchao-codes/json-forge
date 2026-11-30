@@ -3,7 +3,7 @@ import type { Command, Failure, Payload, Request, Response, Result } from './pro
 
 export class JobFailure extends Error {
   constructor(readonly detail: Failure) {
-    super(detail.message);
+    super(detail.code);
   }
 }
 
@@ -26,7 +26,7 @@ export class WorkerClient {
       this.#pending.get(data.id)?.resolve(data);
     };
     const fail = () => {
-      if (this.#worker === worker) this.cancel(new JobFailure({ message: '处理线程中断，请重试。' }));
+      if (this.#worker === worker) this.cancel(new JobFailure({ code: 'workerInterrupted' }));
     };
     worker.onerror = fail;
     worker.onmessageerror = fail;
@@ -37,7 +37,7 @@ export class WorkerClient {
     const worker = this.#getWorker();
     const id = ++this.#nextId;
     const response = await new Promise<Response>((resolve, reject) => {
-      const timer = setTimeout(() => this.cancel(new JobFailure({ message: '操作未完成，已达到处理时间上限。' })), timeout);
+      const timer = setTimeout(() => this.cancel(new JobFailure({ code: 'workerTimeout' })), timeout);
       const cleanup = () => {
         clearTimeout(timer);
         this.#pending.delete(id);
@@ -57,7 +57,7 @@ export class WorkerClient {
     return response.result as Result<K>;
   }
 
-  cancel(error: Error = new DOMException('已取消。', 'AbortError')) {
+  cancel(error: Error = new DOMException('Operation cancelled', 'AbortError')) {
     this.#worker?.terminate();
     this.#worker = undefined;
     for (const job of this.#pending.values()) job.reject(error);

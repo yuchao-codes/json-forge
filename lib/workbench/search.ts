@@ -18,14 +18,14 @@ export class TextSearch {
   total = 0;
 
   constructor(text: string, query: string, caseSensitive: boolean, regex = false) {
-    if (!query || query.length > 1024) throw new WorkbenchError('搜索词须为 1 到 1024 个字符。');
+    if (!query || query.length > 1024) throw new WorkbenchError('invalidQueryLength');
     this.text = text;
     this.query = query;
     if (regex) {
       try {
         this.#regex = new RegExp(query, caseSensitive ? 'gmu' : 'gimu');
       } catch (error) {
-        if (error instanceof SyntaxError) throw new WorkbenchError('正则表达式无效。');
+        if (error instanceof SyntaxError) throw new WorkbenchError('invalidRegex');
         throw error;
       }
     } else if (!caseSensitive) {
