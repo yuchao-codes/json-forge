@@ -11,10 +11,11 @@ export default defineConfig({
       dropMessageCompiler: true,
     })],
   }),
-  manifest: {
+  manifest: ({ browser }) => ({
     name: 'JSON Forge',
     default_locale: 'en',
     description: '__MSG_extensionDescription__',
     action: { default_title: '__MSG_actionTitle__' },
-  },
+    permissions: browser === 'firefox' ? ['contextMenus', 'clipboardWrite'] : ['contextMenus'],
+  }),
 });

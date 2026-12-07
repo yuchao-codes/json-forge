@@ -32,6 +32,8 @@
     "unescape": "解除跳脫"
   },
   "status": {
+    "pathCopied": "已複製欄位路徑。",
+    "nodeCopied": "已複製節點值。",
     "cancelled": "操作已取消。",
     "importCancelled": "已取消匯入。",
     "format": "已格式化。",
@@ -79,7 +81,17 @@
     "unfoldLine": "展開行",
     "unfold": "展開"
   },
+  "jsonPath": {
+    "open": "JSONPath 查詢",
+    "copyPath": "複製路徑",
+    "copyValue": "複製節點值",
+    "cursorHint": "複製編輯器游標所在的 JSON 節點。"
+  },
   "errors": {
+    "invalidJsonPath": "第 {column} 欄附近的 JSONPath 無效或暫不支援。",
+    "jsonPathLimit": "JSONPath 作業已達文件大小或查詢複雜度上限。",
+    "noJsonNode": "請將游標放在 JSON 欄位名稱或值上。",
+    "nodeClipboard": "瀏覽器無法複製此 JSON 路徑或節點值。",
     "operationFailed": "操作失敗，請再試一次。",
     "processingFailed": "處理文件時發生錯誤。",
     "workerInterrupted": "背景處理中斷，請再試一次。",

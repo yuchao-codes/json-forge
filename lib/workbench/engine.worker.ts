@@ -1,10 +1,11 @@
 import { compareJson } from './diff.ts';
 import { documentWrapColumns, downloadBlob, MAX_OUTPUT_BYTES, WorkbenchError, makeDocument, readSource } from './document.ts';
 import { escapeText, rewriteJson, unescapeText } from './json-text.ts';
+import { jsonNodeAt, JsonPathSearch } from './json-path.ts';
 import type { Failure, Position, Request, Result, Command, Response } from './protocol.ts';
 import { TextSearch } from './search.ts';
 
-let search: TextSearch | undefined;
+let search: TextSearch | JsonPathSearch | undefined;
 let generation = 0;
 
 function locate(index: number): Position | undefined {
@@ -44,6 +45,12 @@ async function dispatch(request: Request): Promise<Result<Command> | undefined> 
       search = index;
       return { total: index.total, position: locate(0) };
     }
+    case 'jsonPath': {
+      search = new JsonPathSearch(await readSource(request.source, MAX_OUTPUT_BYTES), request.query);
+      return { total: search.total, position: locate(0) };
+    }
+    case 'jsonNode':
+      return jsonNodeAt(await readSource(request.source, MAX_OUTPUT_BYTES), request.offset);
     case 'position': {
       const position = locate(request.index);
       if (!position) throw new WorkbenchError('staleMatch');

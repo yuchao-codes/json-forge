@@ -22,7 +22,7 @@ This extension does **not** collect any user data, including:
 
 ### Permissions
 
-This extension requests **no permissions** (`permissions` and `host_permissions` are empty in its manifest). Clicking the extension icon opens the extension's own local workbench page in a new tab.
+The extension uses `contextMenus` to add JSON Forge commands to the workbench's native editor menu. The Firefox build also uses `clipboardWrite` to copy the requested path or value after a menu command. The extension requests no host permissions. Clicking its icon opens the local workbench in a new tab.
 
 ### Data Storage
 
@@ -63,7 +63,7 @@ JSON Forge 是一款浏览器扩展，用于在浏览器的独立标签页中格
 
 ### 权限说明
 
-本扩展**不申请任何权限**（manifest 中的 `permissions` 和 `host_permissions` 均为空）。点击扩展图标会在新标签页中打开扩展自带的本地工作台页面。
+本扩展使用 `contextMenus` 权限，在本地工作台的编辑区原生右键菜单中添加 JSON Forge 命令。Firefox 版本还使用 `clipboardWrite` 权限，在用户选择菜单命令后写入路径或节点值。本扩展不申请网站访问权限。点击扩展图标会在新标签页打开本地工作台。
 
 ### 数据存储
 

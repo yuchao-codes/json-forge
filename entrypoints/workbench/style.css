@@ -74,6 +74,21 @@ button:disabled { opacity: .42; cursor: default; }
 }
 .mode-switch button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.language-picker { position: relative; display: inline-flex; align-items: center; }
+.language-picker select { padding-inline-start: 32px; }
+.language-icon {
+  position: absolute;
+  inset-inline-start: 11px;
+  width: 15px;
+  height: 15px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--muted);
+  pointer-events: none;
+}
+.language-icon::before, .language-icon::after { content: ""; position: absolute; }
+.language-icon::before { inset: -1px 3px; border-inline: 1px solid currentColor; border-radius: 50%; }
+.language-icon::after { inset: 6px 0 auto; border-top: 1px solid currentColor; }
 kbd { margin-left: 6px; color: var(--muted); font: 11px Consolas, monospace; }
 .toolbar { flex-wrap: wrap; margin-top: 15px; gap: 8px; }
 .toolbar-group, .pane-actions { gap: 6px; }
@@ -95,6 +110,8 @@ button.primary:enabled:hover { background: #b0f0df; }
   flex-wrap: wrap;
 }
 .search-bar input[type="search"] { flex: 1; min-width: 120px; }
+.path-result { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; }
+.path-result code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-option { gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 input[type="checkbox"] { accent-color: var(--accent); }
 .position-label { font: 12px Consolas, monospace; color: var(--muted); padding: 0 3px; }
@@ -136,6 +153,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .pane-title h2 { font-size: 13px; margin: 0; white-space: nowrap; }
 .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .pane-footer { min-height: 36px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+.pane-footer .pane-actions { flex-wrap: wrap; justify-content: flex-end; }
 .text-button { background: transparent; border-color: transparent; min-height: 27px; padding: 2px 6px; font-size: 12px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .editor-host { flex: 1; min-height: 0; min-width: 0; }
@@ -144,8 +162,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .editor-host .cm-gutters { background: #151c27; color: #8b9bb3; border-right: 1px solid #252f3e; }
 .editor-host .cm-gutterElement { padding-inline: 8px; }
 .editor-host .cm-content { padding-block: 9px; caret-color: var(--accent); }
-.editor-host .cm-lineWrapping { min-width: calc(var(--editor-wrap-width) + 20px); }
-.editor-host .cm-line { padding-inline: 9px; }
+.editor-host .cm-lineWrapping { min-width: calc(var(--editor-wrap-width) + 33px); }
+.editor-host .cm-line { padding-inline: 22px 9px; }
 .editor-host .json-fold-button {
   min-height: 0;
   padding: 0 .23em;
@@ -158,6 +176,25 @@ input[type="checkbox"] { accent-color: var(--accent); }
   vertical-align: baseline;
 }
 .editor-host .json-fold-button:enabled:hover { color: var(--accent); }
+.editor-host .json-fold-marker {
+  display: inline-block;
+  position: relative;
+  width: 0;
+  height: 0;
+  vertical-align: middle;
+}
+.editor-host .json-fold-arrow {
+  position: absolute;
+  inset-inline-end: 1px;
+  top: 0;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 18px;
+}
 .editor-host .json-fold-placeholder { background: #222f3e; color: var(--accent); }
 .editor-host .cm-focused { outline: 1px solid #447b6a; outline-offset: -1px; }
 .editor-host .cm-selectionBackground, .editor-host .cm-focused .cm-selectionBackground { background: #39556c; }
@@ -175,17 +212,15 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 @media (max-width: 670px) {
   .workbench { height: auto; min-height: 100dvh; }
-  .masthead { gap: 9px; min-height: 65px; }
+  .masthead { flex-wrap: wrap; gap: 9px; min-height: 65px; padding-block: 9px; }
   .brand h1 { font-size: 16px; }
-  .mode-switch { gap: 0; }
+  .mode-switch { gap: 0; min-height: 34px; }
   .mode-switch button { padding-inline: 7px; }
   .search-toggle kbd { display: none; }
   .panes { grid-template-columns: 1fr; grid-auto-rows: minmax(290px, 47vh); }
 }
 
 @media (max-width: 460px) {
-  .masthead { flex-wrap: wrap; padding-block: 9px; }
-  .mode-switch { min-height: 34px; }
   .header-actions { margin-left: 0; }
   .toolbar-group { flex-wrap: wrap; }
 }

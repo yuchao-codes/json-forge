@@ -6,8 +6,12 @@ export const localeNames = {
 
 export type Locale = keyof typeof localeNames;
 
+export function isLocale(value: unknown): value is Locale {
+  return value === 'en' || value === 'zh-CN' || value === 'zh-TW';
+}
+
 export function resolveLocale(saved: string | null, browserLanguage: string): Locale {
-  if (saved === 'en' || saved === 'zh-CN' || saved === 'zh-TW') return saved;
+  if (isLocale(saved)) return saved;
 
   const [language, ...subtags] = browserLanguage.toLowerCase().replaceAll('_', '-').split('-');
   if (language !== 'zh') return 'en';

@@ -34,12 +34,9 @@ function stringEnd(text: string, start: number): number {
 }
 
 export function rewriteJson(text: string, pretty: boolean): string {
-  const stack: State[] = ['root'];
-  const indents = ['\n'];
   const chunks: string[] = [];
   let buffer = '';
   let size = 0;
-  let offset = 0;
 
   function append(value: string) {
     size += value.length;
@@ -57,8 +54,24 @@ export function rewriteJson(text: string, pretty: boolean): string {
     }
   }
 
+  scanJson(text, undefined, append, pretty);
+  chunks.push(buffer);
+  return chunks.join('');
+}
+
+interface JsonVisitor {
+  open(from: number, kind: 'object' | 'array' | 'scalar'): void;
+  key(from: number, to: number): void;
+  close(to: number): void;
+}
+
+export function scanJson(text: string, visitor?: JsonVisitor, append?: (value: string) => void, pretty = false) {
+  const stack: State[] = ['root'];
+  const indents = ['\n'];
+  let offset = 0;
+
   function indent(depth: number) {
-    if (!pretty) return;
+    if (!pretty || !append) return;
     indents[depth] ??= '\n' + '  '.repeat(depth);
     append(indents[depth]);
   }
@@ -72,7 +85,8 @@ export function rewriteJson(text: string, pretty: boolean): string {
     if (char === '{' || char === '[') {
       if (stack.length > MAX_DEPTH) throw new WorkbenchError('depthLimit', { params: { limit: MAX_DEPTH } });
       stack.push(char === '{' ? 'keyOrClose' : 'valueOrClose');
-      append(char);
+      visitor?.open(offset, char === '{' ? 'object' : 'array');
+      append?.(char);
       offset++;
       return;
     }
@@ -90,7 +104,9 @@ export function rewriteJson(text: string, pretty: boolean): string {
       if (!numberAt.test(text)) fail('invalidValue');
       offset = numberAt.lastIndex;
     }
-    append(text.slice(start, offset));
+    visitor?.open(start, 'scalar');
+    visitor?.close(offset);
+    append?.(text.slice(start, offset));
   }
 
   while (offset < text.length) {
@@ -104,9 +120,10 @@ export function rewriteJson(text: string, pretty: boolean): string {
     if ((state === 'keyOrClose' || state === 'objectNext') && char === '}'
       || (state === 'valueOrClose' || state === 'arrayNext') && char === ']') {
       if (state === 'objectNext' || state === 'arrayNext') indent(depth - 1);
-      append(char);
+      append?.(char);
       stack.pop();
       offset++;
+      visitor?.close(offset);
       continue;
     }
 
@@ -120,14 +137,15 @@ export function rewriteJson(text: string, pretty: boolean): string {
         if (char !== '"') fail('invalidObjectKey');
         indent(depth);
         const end = stringEnd(text, offset);
-        append(text.slice(offset, end));
+        visitor?.key(offset, end);
+        append?.(text.slice(offset, end));
         offset = end;
         stack[depth] = 'colon';
         break;
       }
       case 'colon':
         if (char !== ':') fail('missingColon');
-        append(pretty ? ': ' : ':');
+        append?.(pretty ? ': ' : ':');
         offset++;
         stack[depth] = 'propertyValue';
         break;
@@ -144,7 +162,7 @@ export function rewriteJson(text: string, pretty: boolean): string {
       case 'objectNext':
       case 'arrayNext':
         if (char !== ',') fail(state === 'objectNext' ? 'missingObjectDelimiter' : 'missingArrayDelimiter');
-        append(',');
+        append?.(',');
         offset++;
         stack[depth] = state === 'objectNext' ? 'key' : 'arrayValue';
         break;
@@ -153,8 +171,6 @@ export function rewriteJson(text: string, pretty: boolean): string {
     }
   }
   if (stack.length !== 1 || stack[0] !== 'done') fail('incompleteJson');
-  chunks.push(buffer);
-  return chunks.join('');
 }
 
 export function unescapeText(text: string): string {

@@ -1,13 +1,14 @@
 import type { Comparison } from './diff.ts';
 import type { DocumentData, Source } from './document.ts';
 import type { Match } from './search.ts';
+import type { JsonLocation } from './json-path.ts';
 import type { MessageSchema } from '../i18n/workbench.ts';
 
 export type Transform = 'format' | 'minify' | 'escape' | 'unescape';
 
 export interface Position {
   index: number;
-  match: Match;
+  match: Match & { path?: string };
 }
 
 export interface SearchResult {
@@ -32,6 +33,8 @@ interface Commands {
   compare: { request: { left: Source; right: Source }; result: Comparison };
   export: { request: { source: Source }; result: Blob };
   search: { request: { source: Source; query: string; caseSensitive: boolean; regex: boolean }; result: SearchResult };
+  jsonPath: { request: { source: Source; query: string }; result: SearchResult };
+  jsonNode: { request: { source: Source; offset: number }; result: JsonLocation };
   position: { request: { index: number }; result: Position };
 }
 

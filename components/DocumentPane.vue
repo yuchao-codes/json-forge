@@ -9,6 +9,7 @@ import { Decoration, EditorView, keymap, lineNumbers, WidgetType } from '@codemi
 import type { DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { useWorkbenchI18n } from '@/lib/i18n/workbench';
+import type { CopyNodeKind } from '@/lib/workbench/context-menu';
 import { MAX_INLINE_PASTE, wrapColumnsFor } from '@/lib/workbench/document';
 import { jsonFolding, revealFoldedRange } from '@/lib/workbench/folding';
 import type { Match } from '@/lib/workbench/search';
@@ -31,6 +32,8 @@ const emit = defineEmits<{
   clear: [];
   importSource: [value: File];
   activate: [];
+  copyNode: [kind: CopyNodeKind, offset: number];
+  contextTarget: [offset: number];
 }>();
 
 const host = ref<HTMLDivElement>();
@@ -203,6 +206,26 @@ function onFile(event: Event) {
   if (file) emit('importSource', file);
   input.value = '';
 }
+
+function captureContextTarget(event: MouseEvent) {
+  if (!view || !(event.target instanceof Element) || !view.contentDOM.contains(event.target)) return;
+  let offset = view.state.selection.main.head;
+  if (event.button === 2 || (event instanceof PointerEvent && event.pointerType)) {
+    const placeholder = event.target.closest('.json-fold-placeholder');
+    if (placeholder) {
+      // The placeholder begins just after its container's opening bracket.
+      offset = view.posAtDOM(placeholder) - 1;
+    } else {
+      const { pos, assoc } = view.posAndSideAtCoords({ x: event.clientX, y: event.clientY }, false);
+      offset = Math.max(0, assoc < 0 ? pos - 1 : pos);
+    }
+  }
+  emit('contextTarget', offset);
+}
+
+function copyNode(kind: CopyNodeKind) {
+  if (view) emit('copyNode', kind, view.state.selection.main.from);
+}
 </script>
 
 <template>
@@ -219,9 +242,14 @@ function onFile(event: Event) {
         <button v-if="text.length" class="text-button" type="button" @click="emit('clear')">{{ t('ui.clear') }}</button>
       </div>
     </header>
-    <div ref="host" class="editor-host" :style="{ '--editor-wrap-width': wrapColumns + 'ch' }"></div>
+    <div ref="host" class="editor-host" :style="{ '--editor-wrap-width': wrapColumns + 'ch' }"
+      @contextmenu.capture="captureContextTarget"></div>
     <footer class="pane-footer">
       <span>{{ t('ui.characters', { formattedCount: n(text.length) }, text.length) }}</span>
+      <div v-if="text.length" class="pane-actions">
+        <button type="button" class="text-button" :title="t('jsonPath.cursorHint')" @click="copyNode('path')">{{ t('jsonPath.copyPath') }}</button>
+        <button type="button" class="text-button" :title="t('jsonPath.cursorHint')" @click="copyNode('value')">{{ t('jsonPath.copyValue') }}</button>
+      </div>
     </footer>
   </section>
 </template>

@@ -32,6 +32,8 @@
     "unescape": "Unescape"
   },
   "status": {
+    "pathCopied": "Path copied.",
+    "nodeCopied": "Node value copied.",
     "cancelled": "Operation cancelled.",
     "importCancelled": "Import cancelled.",
     "format": "JSON formatted.",
@@ -79,7 +81,17 @@
     "unfoldLine": "Unfold line",
     "unfold": "Unfold"
   },
+  "jsonPath": {
+    "open": "JSONPath",
+    "copyPath": "Copy path",
+    "copyValue": "Copy value",
+    "cursorHint": "Uses the JSON node at the editor cursor."
+  },
   "errors": {
+    "invalidJsonPath": "Invalid or unsupported JSONPath near column {column}.",
+    "jsonPathLimit": "The JSONPath operation reached its document or query complexity limit.",
+    "noJsonNode": "Place the cursor on a JSON field or value.",
+    "nodeClipboard": "The browser could not copy this JSON path or value.",
     "operationFailed": "The operation failed. Try again.",
     "processingFailed": "An error occurred while processing the document.",
     "workerInterrupted": "The background task was interrupted. Try again.",

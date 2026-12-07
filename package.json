@@ -1,6 +1,6 @@
 {
   "name": "json-forge",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "private": true,
   "description": "Local JSON workbench for Chrome and Edge",
   "type": "module",

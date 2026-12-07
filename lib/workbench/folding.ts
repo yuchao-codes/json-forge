@@ -51,15 +51,16 @@ async function findClosingBracket(doc: Text, open: number, current: () => boolea
   }
 }
 
-function foldButton(view: EditorView, array: boolean, expanded: boolean, action: (button: HTMLButtonElement) => void) {
+function foldButton(view: EditorView, array: boolean, expanded: boolean, action: (button: HTMLButtonElement) => void,
+  placeholder = false) {
   const button = view.dom.ownerDocument.createElement('button');
   const phrase = expanded
     ? (array ? 'Collapse array' : 'Collapse object')
     : (array ? 'Expand array' : 'Expand object');
   const label = view.state.phrase(phrase);
   button.type = 'button';
-  button.className = expanded ? 'json-fold-button' : 'json-fold-button json-fold-placeholder';
-  button.textContent = expanded ? '▾' : '…';
+  button.className = placeholder ? 'json-fold-button json-fold-placeholder' : 'json-fold-button json-fold-arrow';
+  button.textContent = placeholder ? '…' : expanded ? '▾' : '▸';
   button.title = label;
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-expanded', String(expanded));
@@ -71,23 +72,36 @@ function foldButton(view: EditorView, array: boolean, expanded: boolean, action:
   return button;
 }
 
-class CollapseControl extends WidgetType {
+class FoldControl extends WidgetType {
   readonly array: boolean;
-  readonly close: number | undefined;
+  readonly expanded: boolean;
+  readonly openOffset: number;
+  readonly closeOffset: number | undefined;
 
-  constructor(array: boolean, close: number | undefined) {
+  constructor(array: boolean, expanded: boolean, openOffset: number, closeOffset: number | undefined) {
     super();
     this.array = array;
-    this.close = close;
+    this.expanded = expanded;
+    this.openOffset = openOffset;
+    this.closeOffset = closeOffset;
   }
 
-  override eq(other: CollapseControl) {
-    return this.array === other.array && this.close === other.close;
+  override eq(other: FoldControl) {
+    return this.array === other.array && this.expanded === other.expanded
+      && this.openOffset === other.openOffset && this.closeOffset === other.closeOffset;
   }
 
   toDOM(view: EditorView) {
-    return foldButton(view, this.array, true, (button) => {
-      const open = view.posAtDOM(button);
+    const marker = view.dom.ownerDocument.createElement('span');
+    marker.className = 'json-fold-marker';
+    marker.append(foldButton(view, this.array, this.expanded, (button) => {
+      const anchor = view.posAtDOM(marker);
+      const open = anchor + this.openOffset;
+      if (!this.expanded) {
+        const range = foldAt(view.state, open + 1);
+        if (range) view.dispatch({ effects: unfoldEffect.of(range) });
+        return;
+      }
       const { doc } = view.state;
       const fold = (to: number) => {
         const from = open + 1;
@@ -98,8 +112,8 @@ class CollapseControl extends WidgetType {
           selection: from <= head && head < to ? { anchor: open } : undefined,
         });
       };
-      if (this.close !== undefined) {
-        fold(this.close);
+      if (this.closeOffset !== undefined) {
+        fold(anchor + this.closeOffset);
         return;
       }
       const current = () => view.state.doc === doc && view.dom.isConnected;
@@ -108,11 +122,12 @@ class CollapseControl extends WidgetType {
         button.disabled = false;
         if (close !== undefined && current()) fold(close);
       });
-    });
+    }));
+    return marker;
   }
 }
 
-function collapseControls(view: EditorView) {
+function foldControls(view: EditorView) {
   const { state } = view;
   const tree = syntaxTree(state);
   const controls: Range<Decoration>[] = [];
@@ -120,14 +135,22 @@ function collapseControls(view: EditorView) {
     tree.iterate({
       from, to,
       enter(node) {
-        const array = node.name === 'Array';
-        if ((!array && node.name !== 'Object') || node.from < from || node.from >= to) return;
-        const close = node.node.lastChild;
+        if (node.from < from || node.from >= to) return;
+        // Use the property as the anchor so the arrow stays before the key even if
+        // the opening bracket is on another line. Root and array elements have no key.
+        const property = node.name === 'Property';
+        const container = property ? node.node.lastChild : node.node;
+        const array = container?.name === 'Array';
+        if (!container || (!array && container.name !== 'Object')) return;
+        if (!property && container.parent?.name === 'Property') return;
+        const close = container.lastChild;
         const complete = close?.name === (array ? ']' : '}');
-        if (complete ? close.from <= node.from + 1 : tree.length >= state.doc.length) return;
-        if (foldAt(state, node.from + 1)) return;
+        const expanded = !foldAt(state, container.from + 1);
+        if (expanded && (complete ? close.from <= container.from + 1 : tree.length >= state.doc.length)) return;
+        const openOffset = container.from - node.from;
+        const closeOffset = complete ? close.from - node.from : undefined;
         controls.push(Decoration.widget({
-          widget: new CollapseControl(array, complete ? close.from : undefined),
+          widget: new FoldControl(array, expanded, openOffset, closeOffset),
           side: 1,
         }).range(node.from));
       },
@@ -143,21 +166,21 @@ export const jsonFolding = [
       return foldButton(view, array, false, (element) => {
         const range = foldAt(view.state, view.posAtDOM(element));
         if (range) view.dispatch({ effects: unfoldEffect.of(range) });
-      });
+      }, true);
     },
   }),
   ViewPlugin.fromClass(class {
     decorations;
 
     constructor(view: EditorView) {
-      this.decorations = collapseControls(view);
+      this.decorations = foldControls(view);
     }
 
     update(update: ViewUpdate) {
       if (update.docChanged || update.viewportChanged ||
         syntaxTree(update.state) !== syntaxTree(update.startState) ||
         foldedRanges(update.state) !== foldedRanges(update.startState)) {
-        this.decorations = collapseControls(update.view);
+        this.decorations = foldControls(update.view);
       }
     }
   }, { decorations: (plugin) => plugin.decorations }),

@@ -32,6 +32,8 @@
     "unescape": "反转义"
   },
   "status": {
+    "pathCopied": "已复制字段路径。",
+    "nodeCopied": "已复制节点值。",
     "cancelled": "操作已取消。",
     "importCancelled": "已取消导入。",
     "format": "已格式化。",
@@ -79,7 +81,17 @@
     "unfoldLine": "展开行",
     "unfold": "展开"
   },
+  "jsonPath": {
+    "open": "JSONPath 查询",
+    "copyPath": "复制路径",
+    "copyValue": "复制节点值",
+    "cursorHint": "复制编辑器光标所在的 JSON 节点。"
+  },
   "errors": {
+    "invalidJsonPath": "第 {column} 列附近的 JSONPath 无效或暂不支持。",
+    "jsonPathLimit": "JSONPath 操作达到文档大小或查询复杂度上限。",
+    "noJsonNode": "请将光标放在 JSON 字段名或值上。",
+    "nodeClipboard": "浏览器无法复制此 JSON 路径或节点值。",
     "operationFailed": "操作失败，请重试。",
     "processingFailed": "处理文档时出错。",
     "workerInterrupted": "处理线程中断，请重试。",

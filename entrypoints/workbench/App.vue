@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowReactive, shallowRef, watch } from 'vue';
 import { Text } from '@codemirror/state';
+import { browser } from 'wxt/browser';
 import DocumentPane from '@/components/DocumentPane.vue';
 import { localeNames } from '@/lib/i18n/locale';
 import { useWorkbenchI18n } from '@/lib/i18n/workbench';
 import type { MessageSchema } from '@/lib/i18n/workbench';
+import { COPY_NODE_MESSAGE } from '@/lib/workbench/context-menu';
+import type { CopyNodeKind } from '@/lib/workbench/context-menu';
 import {
   downloadBlob, hasIsolatedSurrogates, MAX_INLINE_PASTE, MAX_OUTPUT_BYTES, readSource, WorkbenchError,
 } from '@/lib/workbench/document';
 import type { DocumentData, Source } from '@/lib/workbench/document';
 import type { Comparison } from '@/lib/workbench/diff';
+import type { JsonLocation } from '@/lib/workbench/json-path';
 import type { Failure, Position, Transform } from '@/lib/workbench/protocol';
 import type { Match } from '@/lib/workbench/search';
 import { JobFailure, wasCancelled, WorkerClient } from '@/lib/workbench/worker-client';
@@ -53,6 +57,7 @@ const importers = { input: new WorkerClient(), output: new WorkerClient(), left:
 const importing = shallowReactive<Partial<Record<Slot, object>>>({});
 const engine = new WorkerClient();
 const searchWorker = new WorkerClient();
+const nodeWorker = new WorkerClient();
 const exporter = new WorkerClient();
 const active = shallowRef<{ mode: Mode }>();
 const comparison = shallowRef<EditorComparison>();
@@ -80,6 +85,8 @@ const noticeMessage = computed(() => {
 const currentPanes = computed<Slot[]>(() => mode.value === 'transform' ? ['input', 'output'] : ['left', 'right']);
 const pendingImport = computed(() => currentPanes.value.some((slot) => importing[slot] !== undefined));
 const activePane = ref<Slot>('input');
+let workbenchTabId: number | undefined;
+let contextTarget: { slot: Slot; data: EditorDocument; offset: number } | undefined;
 
 function visibleData(slot: Slot): EditorDocument {
   if (slot === 'left' || slot === 'right') return comparison.value?.[slot] ?? documents[slot].data;
@@ -315,18 +322,34 @@ async function copy() {
 }
 
 const searchOpen = ref(false);
+const searchMode = ref<'text' | 'path'>('text');
 const searchInput = ref<HTMLInputElement>();
 const searchTarget = ref<Slot>('input');
-const query = ref('');
+const textQuery = ref('');
+const pathQuery = ref('');
+const query = computed({
+  get: () => searchMode.value === 'path' ? pathQuery.value : textQuery.value,
+  set: (value: string) => {
+    if (searchMode.value === 'path') pathQuery.value = value;
+    else textQuery.value = value;
+  },
+});
 const caseSensitive = ref(false);
 const useRegex = ref(false);
 const REGEX_TIMEOUT = 5000;
 const matchTotal = ref<number>();
 const matchIndex = ref(-1);
+const pathMatch = shallowRef<JsonLocation>();
 const searchState = shallowRef<'searching' | 'noMatches' | Failure>();
 const searchMessage = computed(() => {
   const state = searchState.value;
-  return typeof state === 'string' ? t(`search.${state}`) : state ? failureMessage(state) : '';
+  if (typeof state === 'string') return t(`search.${state}`);
+  if (!state) return '';
+  const message = failureMessage(state);
+  if (state.line === undefined || state.column === undefined) return message;
+  return t('status.withLocation', {
+    message, location: t('status.location', { line: n(state.line), column: n(state.column) }),
+  });
 });
 const searchData = computed(() => visibleData(searchTarget.value));
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -334,16 +357,62 @@ let searchGeneration = 0;
 let navigationGeneration = 0;
 
 function presentMatch(slot: Slot, position: Position) {
-  showPosition(slot, position.match, 'search');
+  const { from, to, path } = position.match;
+  pathMatch.value = path === undefined ? undefined : { from, to, path };
+  showPosition(slot, { from, to }, 'search');
   matchIndex.value = position.index;
 }
 
-watch([searchOpen, searchTarget, searchData, query, caseSensitive, useRegex], () => {
+async function copyLocation(kind: CopyNodeKind, data: EditorDocument, node: JsonLocation) {
+  try {
+    await navigator.clipboard.writeText(kind === 'path' ? node.path : data.text.sliceString(node.from, node.to));
+    notice.value = { key: kind === 'path' ? 'pathCopied' : 'nodeCopied' };
+  } catch {
+    notice.value = { failure: { code: 'nodeClipboard' } };
+  }
+}
+
+async function copyNode(slot: Slot, kind: CopyNodeKind, offset: number) {
+  const data = visibleData(slot);
+  nodeWorker.cancel();
+  try {
+    const node = await nodeWorker.run('jsonNode', { source: operationSource(data), offset });
+    if (currentPanes.value.includes(slot) && visibleData(slot) === data) await copyLocation(kind, data, node);
+  } catch (error) {
+    if (currentPanes.value.includes(slot) && visibleData(slot) === data) report(error, slot);
+  }
+}
+
+function saveContextTarget(slot: Slot, offset: number) {
+  contextTarget = { slot, data: visibleData(slot), offset };
+}
+
+function clearContextTarget() {
+  contextTarget = undefined;
+}
+
+function handleContextCommand(message: unknown) {
+  if (!message || typeof message !== 'object' || !('type' in message) || message.type !== COPY_NODE_MESSAGE ||
+    !('tabId' in message) || workbenchTabId === undefined || message.tabId !== workbenchTabId ||
+    !('kind' in message) || (message.kind !== 'path' && message.kind !== 'value')) return;
+  const target = contextTarget;
+  clearContextTarget();
+  if (target && currentPanes.value.includes(target.slot) && visibleData(target.slot) === target.data) {
+    void copyNode(target.slot, message.kind, target.offset);
+  }
+}
+
+function copyPathMatch(kind: CopyNodeKind) {
+  if (pathMatch.value) void copyLocation(kind, searchData.value, pathMatch.value);
+}
+
+watch([searchOpen, searchMode, searchTarget, searchData, query, caseSensitive, useRegex], () => {
   const generation = ++searchGeneration;
   clearTimeout(searchTimer);
   searchWorker.cancel();
   matchIndex.value = -1;
   matchTotal.value = undefined;
+  pathMatch.value = undefined;
   for (const slot of currentPanes.value) {
     if (view[slot]?.kind === 'search') delete view[slot];
   }
@@ -354,12 +423,14 @@ watch([searchOpen, searchTarget, searchData, query, caseSensitive, useRegex], ()
   const keyword = query.value;
   const exact = caseSensitive.value;
   const regex = useRegex.value;
+  const pathSearch = searchMode.value === 'path';
   searchState.value = 'searching';
   searchTimer = setTimeout(async () => {
     try {
-      const result = await searchWorker.run('search', {
-        source: operationSource(data), query: keyword, caseSensitive: exact, regex,
-      }, regex ? REGEX_TIMEOUT : 30000);
+      const source = operationSource(data);
+      const result = pathSearch
+        ? await searchWorker.run('jsonPath', { source, query: keyword })
+        : await searchWorker.run('search', { source, query: keyword, caseSensitive: exact, regex }, regex ? REGEX_TIMEOUT : 30000);
       if (generation !== searchGeneration) return;
       matchTotal.value = result.total;
       searchState.value = result.total ? undefined : 'noMatches';
@@ -378,20 +449,22 @@ async function navigateSearch(direction: number) {
   const index = (matchIndex.value + direction + matchTotal.value) % matchTotal.value;
   matchIndex.value = index;
   try {
-    const position = await searchWorker.run('position', { index }, useRegex.value ? REGEX_TIMEOUT : undefined);
+    const position = await searchWorker.run('position', { index }, searchMode.value === 'text' && useRegex.value ? REGEX_TIMEOUT : undefined);
     if (generation === searchGeneration && navigation === navigationGeneration) presentMatch(slot, position);
   } catch (error) {
     if (generation === searchGeneration && navigation === navigationGeneration && !wasCancelled(error)) {
       matchTotal.value = undefined;
       matchIndex.value = -1;
+      pathMatch.value = undefined;
       if (view[slot]?.kind === 'search') delete view[slot];
       searchState.value = describe(error);
     }
   }
 }
 
-async function openSearch() {
-  if (!searchOpen.value) searchTarget.value = activePane.value;
+async function openSearch(kind: 'text' | 'path' = 'text') {
+  if (!searchOpen.value || searchMode.value !== kind) searchTarget.value = activePane.value;
+  searchMode.value = kind;
   searchOpen.value = true;
   await nextTick();
   searchInput.value?.focus();
@@ -417,11 +490,20 @@ function keyboard(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', keyboard));
+onMounted(() => {
+  window.addEventListener('keydown', keyboard);
+  window.addEventListener('contextmenu', clearContextTarget, true);
+  if (!browser?.runtime?.id) return;
+  browser.runtime.onMessage.addListener(handleContextCommand);
+  void browser.tabs.getCurrent().then((tab) => { workbenchTabId = tab?.id; })
+    .catch((error: unknown) => console.error('Unable to identify the JSON Forge tab', error));
+});
 onUnmounted(() => {
   window.removeEventListener('keydown', keyboard);
+  window.removeEventListener('contextmenu', clearContextTarget, true);
+  browser?.runtime?.onMessage?.removeListener(handleContextCommand);
   clearTimeout(searchTimer);
-  for (const worker of [engine, searchWorker, exporter, ...Object.values(importers)]) worker.cancel();
+  for (const worker of [engine, searchWorker, nodeWorker, exporter, ...Object.values(importers)]) worker.cancel();
 });
 </script>
 
@@ -434,12 +516,16 @@ onUnmounted(() => {
         <button type="button" :aria-pressed="mode === 'compare'" @click="setMode('compare')">{{ t('ui.compareMode') }}</button>
       </nav>
       <div class="header-actions">
-        <button type="button" class="search-toggle" aria-keyshortcuts="Control+F Meta+F" @click="openSearch">
+        <button type="button" class="search-toggle" aria-keyshortcuts="Control+F Meta+F" @click="openSearch('text')">
           {{ t('search.open') }} <kbd>Ctrl / ⌘ + F</kbd>
         </button>
-        <select v-model="locale" :aria-label="t('ui.language')">
-          <option v-for="(name, code) in localeNames" :key="code" :value="code" :lang="code">{{ name }}</option>
-        </select>
+        <button type="button" :aria-expanded="searchOpen && searchMode === 'path'" @click="openSearch('path')">{{ t('jsonPath.open') }}</button>
+        <span class="language-picker">
+          <span class="language-icon" aria-hidden="true"></span>
+          <select v-model="locale" :aria-label="t('ui.language')">
+            <option v-for="(name, code) in localeNames" :key="code" :value="code" :lang="code">{{ name }}</option>
+          </select>
+        </span>
       </div>
     </header>
 
@@ -473,19 +559,26 @@ onUnmounted(() => {
       <button v-if="active || pendingImport" type="button" @click="cancelCurrent">{{ t('ui.cancel') }}</button>
     </div>
 
-    <div v-if="searchOpen" class="search-bar" role="search" :aria-label="t('search.label')">
+    <div v-if="searchOpen" class="search-bar" role="search" :aria-label="t(searchMode === 'path' ? 'jsonPath.open' : 'search.label')">
       <select v-model="searchTarget" :aria-label="t('search.scope')">
         <option v-for="pane in currentPanes" :key="pane" :value="pane">{{ t(`panes.${pane}`) }}</option>
       </select>
-      <input ref="searchInput" v-model="query" type="search" maxlength="1024" :aria-label="t('search.query')"
-        :placeholder="t(useRegex ? 'search.regexPlaceholder' : 'search.textPlaceholder')"
+      <input ref="searchInput" v-model="query" type="search" maxlength="1024" :aria-label="t(searchMode === 'path' ? 'jsonPath.open' : 'search.query')"
+        :placeholder="searchMode === 'path' ? 'items[*].name' : t(useRegex ? 'search.regexPlaceholder' : 'search.textPlaceholder')"
         @keydown.enter.prevent="navigateSearch($event.shiftKey ? -1 : 1)">
-      <label class="search-option"><input v-model="caseSensitive" type="checkbox">{{ t('search.caseSensitive') }}</label>
-      <label class="search-option"><input v-model="useRegex" type="checkbox">{{ t('search.regex') }}</label>
+      <template v-if="searchMode === 'text'">
+        <label class="search-option"><input v-model="caseSensitive" type="checkbox">{{ t('search.caseSensitive') }}</label>
+        <label class="search-option"><input v-model="useRegex" type="checkbox">{{ t('search.regex') }}</label>
+      </template>
       <span aria-live="polite" class="position-label">{{ searchMessage || (matchTotal ? positionLabel(matchIndex + 1, matchTotal) : '') }}</span>
       <button type="button" :disabled="!matchTotal" @click="navigateSearch(-1)">{{ t('search.previous') }}</button>
       <button type="button" :disabled="!matchTotal" @click="navigateSearch(1)">{{ t('search.next') }}</button>
       <button type="button" @click="searchOpen = false">{{ t('search.close') }}</button>
+      <div v-if="pathMatch" class="path-result">
+        <code :title="pathMatch.path">{{ pathMatch.path }}</code>
+        <button type="button" @click="copyPathMatch('path')">{{ t('jsonPath.copyPath') }}</button>
+        <button type="button" @click="copyPathMatch('value')">{{ t('jsonPath.copyValue') }}</button>
+      </div>
     </div>
 
     <div class="status" :class="{ 'status-error': noticeError }" role="status">
@@ -508,6 +601,8 @@ onUnmounted(() => {
         :change-kind="pane === 'left' ? 'removed' : 'added'"
         :focus-range="view[pane]?.range" :focus-kind="view[pane]?.kind"
         @activate="activePane = pane"
+        @context-target="offset => saveContextTarget(pane, offset)"
+        @copy-node="(kind, offset) => copyNode(pane, kind, offset)"
         @edit="(text, wrapColumns) => edit(pane, text, wrapColumns)" @clear="clearDocument(pane)"
         @large-paste="(from, to, text) => paste(pane, from, to, text)"
         @import-source="loadDocument(pane, $event, $event.name)" />

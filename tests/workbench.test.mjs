@@ -8,6 +8,54 @@ import { downloadBlob, makeDocument, readSource } from '../lib/workbench/documen
 import { escapeText, rewriteJson, unescapeText } from '../lib/workbench/json-text.ts';
 import { jsonFolding, revealFoldedRange } from '../lib/workbench/folding.ts';
 import { TextSearch } from '../lib/workbench/search.ts';
+import { JsonPathSearch, jsonNodeAt } from '../lib/workbench/json-path.ts';
+
+test('copies caret nodes by key or value without changing source JSON', () => {
+  const raw = ' { "a.b": [{"q\\\"": 9007199254740993}, null], "a.b": "last" } ';
+  const first = jsonNodeAt(raw, raw.indexOf('q'));
+  assert.equal(first.path, '$["a.b"][0]["q\\\""]');
+  assert.equal(raw.slice(first.from, first.to), '9007199254740993');
+  assert.deepEqual(new JsonPathSearch(raw, first.path).at(0), first);
+  const last = jsonNodeAt(raw, raw.indexOf('last'));
+  assert.equal(last.path, '$["a.b"]');
+  assert.equal(raw.slice(last.from, last.to), '"last"');
+  const duplicates = new JsonPathSearch(raw, last.path);
+  assert.equal(duplicates.total, 2);
+  assert.deepEqual(duplicates.at(1), last);
+  assert.deepEqual(jsonNodeAt('  false  ', 3), { from: 2, to: 7, path: '$' });
+});
+
+test('JSONPath selects source ranges in selector order and distinguishes malformed input', () => {
+  const raw = '{"items":[{"id":1,"price":7},{"id":2,"price":12},{"id":3,"price":15}],"limit":10,"id":0,"x.y":true}';
+  const values = (query) => {
+    const matches = new JsonPathSearch(raw, query);
+    return Array.from({ length: matches.total }, (_, i) => {
+      const { from, to } = matches.at(i);
+      return raw.slice(from, to);
+    });
+  };
+  assert.deepEqual(values('$..id'), ['0', '1', '2', '3']);
+  assert.deepEqual(values('$.items[0,-1,0].id'), ['1', '3', '1']);
+  assert.deepEqual(values('$.items[::-1].id'), ['3', '2', '1']);
+  assert.deepEqual(values('$.items[0:3:2].id'), ['1', '3']);
+  assert.deepEqual(values('$.items[?(@.price >= $.limit && (@.id != 2 || @.other))].id'), ['3']);
+  assert.deepEqual(values('$.items[?!@.other].id'), ['1', '2', '3']);
+  assert.deepEqual(values("$.items[*]['id']"), ['1', '2', '3']);
+  assert.deepEqual(values("$['x.y']"), ['true']);
+  assert.deepEqual(values('$.items[::0]'), []);
+  assert.deepEqual(values('$.absent'), []);
+  assert.deepEqual(values('items[*].id'), values('$.items[*].id'));
+  assert.deepEqual(values('items[?(@.price >= $.limit)].id'), ['2', '3']);
+  assert.deepEqual(values('.items[-1].id'), ['3']);
+  assert.deepEqual(values('..id'), values('$..id'));
+  assert.deepEqual(values("['x.y']"), ['true']);
+  assert.deepEqual(values('*'), values('$.*'));
+  assert.throws(() => values('  '), { detail: { code: 'invalidJsonPath', params: { column: 3 } } });
+  assert.throws(() => values('$items'), { detail: { code: 'invalidJsonPath', params: { column: 2 } } });
+  assert.throws(() => values('items['), { detail: { code: 'invalidJsonPath', params: { column: 7 } } });
+  assert.throws(() => values('$.items[?foo()]'), { detail: { code: 'invalidJsonPath', params: { column: 10 } } });
+  assert.throws(() => new JsonPathSearch('[1,]', '$[*]'), { detail: { code: 'invalidValue', line: 1, column: 4, offset: 3 } });
+});
 
 test('formats JSON without replacing number spellings, duplicate keys or escape sequences', () => {
   const raw = '{"k":9007199254740993,"k":-0,"content":["a b","\\u0061",-2.0E+01,false,null,{}]}';
