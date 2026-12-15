@@ -9,6 +9,7 @@ import { escapeText, rewriteJson, unescapeText } from '../lib/workbench/json-tex
 import { jsonFolding, revealFoldedRange } from '../lib/workbench/folding.ts';
 import { TextSearch } from '../lib/workbench/search.ts';
 import { JsonPathSearch, jsonNodeAt } from '../lib/workbench/json-path.ts';
+import { replaceMatches } from '../lib/workbench/replacement.ts';
 
 test('copies caret nodes by key or value without changing source JSON', () => {
   const raw = ' { "a.b": [{"q\\\"": 9007199254740993}, null], "a.b": "last" } ';
@@ -207,4 +208,55 @@ test('regex empty matches advance across Unicode characters and can be revisited
   await empty.build(() => true);
   assert.equal(empty.total, 1);
   assert.deepEqual(empty.at(0), { from: 0, to: 0 });
+});
+
+test('text replacement uses original match positions and preserves literal replacement text', async () => {
+  const text = 'Foo foo foO';
+  const search = new TextSearch(text, 'foo', false);
+  await search.build(() => true);
+  const current = replaceMatches(text, search, 'new foo', 1);
+  assert.equal(current.document.source, 'Foo new foo foO');
+  assert.equal(current.count, 1);
+  assert.deepEqual(current.change, { from: 4, to: 7, end: 11 });
+  const updated = new TextSearch(current.document.source, 'foo', false);
+  await updated.build(() => true);
+  assert.equal(updated.indexAtOrAfter(current.change.end), 2);
+  const all = replaceMatches(text, search, '$&');
+  assert.equal(all.document.source, '$& $& $&');
+  assert.equal(all.count, 3);
+  assert.equal(replaceMatches(text, search, '').document.source, '  ');
+});
+
+test('regex replacement expands captures and handles zero-width matches without rescanning inserted text', async () => {
+  const text = 'id=123; id=46';
+  const pattern = 'id=(?<number>\\d+)(x)?';
+  const value = '$<number>/$1/$2/$13/$&/$$';
+  const search = new TextSearch(text, pattern, true, true);
+  await search.build(() => true);
+  assert.equal(replaceMatches(text, search, value).document.source, text.replace(new RegExp(pattern, 'gmu'), value));
+  assert.equal(replaceMatches(text, search, '[$1]', 1).document.source, 'id=123; [46]');
+  assert.equal(replaceMatches(text, search, '$&').document, undefined);
+
+  const zeroWidth = new TextSearch('😃A', '(?=.)|$', true, true);
+  await zeroWidth.build(() => true);
+  assert.equal(replaceMatches('😃A', zeroWidth, '-').document.source, '-😃-A-');
+});
+
+test('JSONPath replaces one value in selector order and batches distinct outermost nodes', () => {
+  const text = ' { "items": [{"id":1},{"id":2}], "large": 9007199254740993 } ';
+  const reversed = new JsonPathSearch(text, '$.items[::-1]');
+  const single = replaceMatches(text, reversed, '[false, null]', 0);
+  assert.equal(single.document.source, ' { "items": [{"id":1},[false, null]], "large": 9007199254740993 } ');
+  const updated = new JsonPathSearch(single.document.source, '$.items[::-1]');
+  assert.equal(updated.indexAfterReplacement(0, { from: single.change.from, to: single.change.end }), 1);
+  const repeated = new JsonPathSearch(text, '$.items[1,0,1]');
+  assert.equal(replaceMatches(text, repeated, 'null').count, 2);
+  assert.equal(replaceMatches(text, repeated, 'null').document.source,
+    ' { "items": [null,null], "large": 9007199254740993 } ');
+  const nested = new JsonPathSearch(text, '$..*');
+  assert.equal(replaceMatches(text, nested, '-0').count, 2);
+  assert.equal(replaceMatches(text, nested, '-0').document.source, ' { "items": -0, "large": -0 } ');
+  assert.equal(replaceMatches(text, new JsonPathSearch(text, '$'), 'true').document.source, ' true ');
+  assert.throws(() => replaceMatches(text, repeated, '[1,]'),
+    { detail: { code: 'invalidJsonReplacement', line: 1, column: 4 } });
 });

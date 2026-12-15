@@ -3,13 +3,14 @@ import { documentWrapColumns, downloadBlob, MAX_OUTPUT_BYTES, WorkbenchError, ma
 import { escapeText, rewriteJson, unescapeText } from './json-text.ts';
 import { jsonNodeAt, JsonPathSearch } from './json-path.ts';
 import type { Failure, Position, Request, Result, Command, Response } from './protocol.ts';
+import { replaceMatches } from './replacement.ts';
 import { TextSearch } from './search.ts';
 
-let search: TextSearch | JsonPathSearch | undefined;
+let search: { text: string; index: TextSearch | JsonPathSearch } | undefined;
 let generation = 0;
 
 function locate(index: number): Position | undefined {
-  const match = search?.at(index);
+  const match = search?.index.at(index);
   if (!match) return;
   return { index, match };
 }
@@ -42,12 +43,16 @@ async function dispatch(request: Request): Promise<Result<Command> | undefined> 
       if (current !== generation) return;
       const index = new TextSearch(text, request.query, request.caseSensitive, request.regex);
       if (!await index.build(() => current === generation)) return;
-      search = index;
-      return { total: index.total, position: locate(0) };
+      search = { text, index };
+      const first = request.offset === undefined ? 0 : index.indexAtOrAfter(request.offset);
+      return { total: index.total, position: locate(first) };
     }
     case 'jsonPath': {
-      search = new JsonPathSearch(await readSource(request.source, MAX_OUTPUT_BYTES), request.query);
-      return { total: search.total, position: locate(0) };
+      const text = await readSource(request.source, MAX_OUTPUT_BYTES);
+      const index = new JsonPathSearch(text, request.query);
+      search = { text, index };
+      const first = request.after ? index.indexAfterReplacement(request.after.index, request.after.match) : 0;
+      return { total: index.total, position: locate(first) };
     }
     case 'jsonNode':
       return jsonNodeAt(await readSource(request.source, MAX_OUTPUT_BYTES), request.offset);
@@ -56,6 +61,9 @@ async function dispatch(request: Request): Promise<Result<Command> | undefined> 
       if (!position) throw new WorkbenchError('staleMatch');
       return position;
     }
+    case 'replace':
+      if (!search) throw new WorkbenchError('staleMatch');
+      return replaceMatches(search.text, search.index, request.value, request.index);
   }
 }
 

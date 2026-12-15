@@ -32,6 +32,7 @@
     "unescape": "Unescape"
   },
   "status": {
+    "replaced": "Replaced {formattedCount} match. | Replaced {formattedCount} matches.",
     "pathCopied": "Path copied.",
     "nodeCopied": "Node value copied.",
     "cancelled": "Operation cancelled.",
@@ -52,6 +53,11 @@
     "withLocation": "{message} {location}"
   },
   "search": {
+    "replacement": "Replacement",
+    "replacementPlaceholder": "Replace with text",
+    "replaceCurrent": "Replace current",
+    "replaceAll": "Replace all",
+    "replacing": "Replacing…",
     "open": "Search",
     "label": "Full-text search",
     "scope": "Search scope",
@@ -82,12 +88,14 @@
     "unfold": "Unfold"
   },
   "jsonPath": {
+    "replacementPlaceholder": "Enter a JSON value, such as \"New name\" or null",
     "open": "JSONPath",
     "copyPath": "Copy path",
     "copyValue": "Copy value",
     "cursorHint": "Uses the JSON node at the editor cursor."
   },
   "errors": {
+    "invalidJsonReplacement": "Enter a valid JSON value for the replacement.",
     "invalidJsonPath": "Invalid or unsupported JSONPath near column {column}.",
     "jsonPathLimit": "The JSONPath operation reached its document or query complexity limit.",
     "noJsonNode": "Place the cursor on a JSON field or value.",

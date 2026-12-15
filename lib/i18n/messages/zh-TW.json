@@ -32,6 +32,7 @@
     "unescape": "解除跳脫"
   },
   "status": {
+    "replaced": "已取代 {formattedCount} 處。",
     "pathCopied": "已複製欄位路徑。",
     "nodeCopied": "已複製節點值。",
     "cancelled": "操作已取消。",
@@ -52,6 +53,11 @@
     "withLocation": "{message} {location}"
   },
   "search": {
+    "replacement": "取代內容",
+    "replacementPlaceholder": "輸入取代文字，留空可刪除",
+    "replaceCurrent": "取代目前項目",
+    "replaceAll": "全部取代",
+    "replacing": "取代中…",
     "open": "搜尋",
     "label": "全文搜尋",
     "scope": "搜尋範圍",
@@ -82,12 +88,14 @@
     "unfold": "展開"
   },
   "jsonPath": {
+    "replacementPlaceholder": "輸入 JSON 值，例如 \"新名稱\" 或 null",
     "open": "JSONPath 查詢",
     "copyPath": "複製路徑",
     "copyValue": "複製節點值",
     "cursorHint": "複製編輯器游標所在的 JSON 節點。"
   },
   "errors": {
+    "invalidJsonReplacement": "請輸入有效的 JSON 值作為取代內容。",
     "invalidJsonPath": "第 {column} 欄附近的 JSONPath 無效或暫不支援。",
     "jsonPathLimit": "JSONPath 作業已達文件大小或查詢複雜度上限。",
     "noJsonNode": "請將游標放在 JSON 欄位名稱或值上。",

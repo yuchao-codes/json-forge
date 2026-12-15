@@ -9,6 +9,10 @@ export interface Match {
   to: number;
 }
 
+interface TextMatch extends Match {
+  captures?: RegExpExecArray;
+}
+
 export class TextSearch {
   readonly text: string;
   readonly query: string;
@@ -34,7 +38,7 @@ export class TextSearch {
     }
   }
 
-  *#scanRegex(matcher: RegExp, start: number): Generator<Match> {
+  *#scanRegex(matcher: RegExp, start: number, capture: boolean): Generator<TextMatch> {
     let next = start;
     while (next <= this.text.length) {
       matcher.lastIndex = next;
@@ -42,7 +46,7 @@ export class TextSearch {
       if (!match) return;
       const from = match.index;
       const to = from + match[0].length;
-      yield { from, to };
+      yield capture ? { from, to, captures: match } : { from, to };
       // RegExp.exec doesn't advance past empty matches. Step by a full Unicode code point.
       next = to > from ? to : to + ((this.text.codePointAt(to) ?? 0) > 0xffff ? 2 : 1);
     }
@@ -82,9 +86,9 @@ export class TextSearch {
     }
   }
 
-  #scan(start: number): Generator<Match | null> {
+  #scan(start: number, capture = false): Generator<TextMatch | null> {
     // Regexes can match across a window boundary and inspect text on either side of a match.
-    return this.#regex ? this.#scanRegex(this.#regex, start) : this.#scanLiteral(start);
+    return this.#regex ? this.#scanRegex(this.#regex, start, capture) : this.#scanLiteral(start);
   }
 
   async build(active: () => boolean): Promise<boolean> {
@@ -105,11 +109,43 @@ export class TextSearch {
   }
 
   at(index: number): Match | undefined {
-    if (index < 0 || index >= this.total) return undefined;
+    return this.#matchesFrom(index).next().value ?? undefined;
+  }
+
+  *replacementMatches(index?: number): Generator<TextMatch, void> {
+    if (index === undefined) {
+      for (const match of this.#scan(0, true)) {
+        if (match) yield match;
+      }
+    } else {
+      const match = this.#matchesFrom(index, true).next().value;
+      if (match) yield match;
+    }
+  }
+
+  indexAtOrAfter(offset: number): number {
+    let low = 0;
+    let high = this.#checkpoints.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (this.#checkpoints[middle]! < offset) low = middle + 1;
+      else high = middle;
+    }
+    if (this.#checkpoints[low] === offset) return low * CHECKPOINT_INTERVAL;
+    let index = Math.max(0, low - 1) * CHECKPOINT_INTERVAL;
+    for (const match of this.#matchesFrom(index)) {
+      if (match.from >= offset) return index;
+      index++;
+    }
+    return 0;
+  }
+
+  *#matchesFrom(index: number, capture = false): Generator<TextMatch, void> {
+    if (index < 0 || index >= this.total) return;
     const block = Math.floor(index / CHECKPOINT_INTERVAL);
     let remaining = index % CHECKPOINT_INTERVAL;
-    for (const match of this.#scan(this.#checkpoints[block]!)) {
-      if (match && remaining-- === 0) return match;
+    for (const match of this.#scan(this.#checkpoints[block]!, capture)) {
+      if (match && remaining-- <= 0) yield match;
     }
   }
 }

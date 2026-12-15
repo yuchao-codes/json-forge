@@ -52,6 +52,7 @@ const documents = shallowReactive<Record<Slot, Document>>({
   input: { data: emptyDocument }, output: { data: emptyDocument },
   left: { data: emptyDocument }, right: { data: emptyDocument },
 });
+const paneEditors: Partial<Record<Slot, InstanceType<typeof DocumentPane>>> = {};
 const view = shallowReactive<Partial<Record<Slot, ViewPosition>>>({});
 const importers = { input: new WorkerClient(), output: new WorkerClient(), left: new WorkerClient(), right: new WorkerClient() };
 const importing = shallowReactive<Partial<Record<Slot, object>>>({});
@@ -122,6 +123,7 @@ function cancelSlotOperation(slot: Slot) {
 
 function setDocument(slot: Slot, data: EditorDocument, name?: string) {
   cancelSlotOperation(slot);
+  documents[slot] = { data, name };
   if ((slot === 'left' || slot === 'right') && comparison.value) {
     const other = slot === 'left' ? 'right' : 'left';
     documents[other] = { ...documents[other], data: comparison.value[other] };
@@ -134,7 +136,6 @@ function setDocument(slot: Slot, data: EditorDocument, name?: string) {
     outputName.value = '';
     delete view.output;
   }
-  documents[slot] = { data, name };
   delete view[slot];
   notice.value = undefined;
 }
@@ -327,11 +328,20 @@ const searchInput = ref<HTMLInputElement>();
 const searchTarget = ref<Slot>('input');
 const textQuery = ref('');
 const pathQuery = ref('');
+const textReplacement = ref('');
+const pathReplacement = ref('');
 const query = computed({
   get: () => searchMode.value === 'path' ? pathQuery.value : textQuery.value,
   set: (value: string) => {
     if (searchMode.value === 'path') pathQuery.value = value;
     else textQuery.value = value;
+  },
+});
+const replacement = computed({
+  get: () => searchMode.value === 'path' ? pathReplacement.value : textReplacement.value,
+  set: (value: string) => {
+    if (searchMode.value === 'path') pathReplacement.value = value;
+    else textReplacement.value = value;
   },
 });
 const caseSensitive = ref(false);
@@ -340,8 +350,12 @@ const REGEX_TIMEOUT = 5000;
 const matchTotal = ref<number>();
 const matchIndex = ref(-1);
 const pathMatch = shallowRef<JsonLocation>();
+const navigating = ref(false);
+const replacing = ref(false);
+const canReplace = computed(() => !!matchTotal.value && !navigating.value && !replacing.value);
 const searchState = shallowRef<'searching' | 'noMatches' | Failure>();
 const searchMessage = computed(() => {
+  if (replacing.value) return t('search.replacing');
   const state = searchState.value;
   if (typeof state === 'string') return t(`search.${state}`);
   if (!state) return '';
@@ -352,9 +366,12 @@ const searchMessage = computed(() => {
   });
 });
 const searchData = computed(() => visibleData(searchTarget.value));
+const searchImport = computed(() => importing[searchTarget.value]);
+const searchRevision = ref(0);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchGeneration = 0;
 let navigationGeneration = 0;
+let searchResume: { offset: number; after: Position } | undefined;
 
 function presentMatch(slot: Slot, position: Position) {
   const { from, to, path } = position.match;
@@ -406,10 +423,14 @@ function copyPathMatch(kind: CopyNodeKind) {
   if (pathMatch.value) void copyLocation(kind, searchData.value, pathMatch.value);
 }
 
-watch([searchOpen, searchMode, searchTarget, searchData, query, caseSensitive, useRegex], () => {
+watch([searchOpen, searchMode, searchTarget, searchData, searchImport, query, caseSensitive, useRegex, searchRevision], () => {
   const generation = ++searchGeneration;
+  const resume = searchResume;
+  searchResume = undefined;
   clearTimeout(searchTimer);
   searchWorker.cancel();
+  navigating.value = false;
+  replacing.value = false;
   matchIndex.value = -1;
   matchTotal.value = undefined;
   pathMatch.value = undefined;
@@ -417,7 +438,7 @@ watch([searchOpen, searchMode, searchTarget, searchData, query, caseSensitive, u
     if (view[slot]?.kind === 'search') delete view[slot];
   }
   searchState.value = undefined;
-  if (!searchOpen.value || !query.value) return;
+  if (!searchOpen.value || !query.value || searchImport.value) return;
   const slot = searchTarget.value;
   const data = searchData.value;
   const keyword = query.value;
@@ -429,8 +450,10 @@ watch([searchOpen, searchMode, searchTarget, searchData, query, caseSensitive, u
     try {
       const source = operationSource(data);
       const result = pathSearch
-        ? await searchWorker.run('jsonPath', { source, query: keyword })
-        : await searchWorker.run('search', { source, query: keyword, caseSensitive: exact, regex }, regex ? REGEX_TIMEOUT : 30000);
+        ? await searchWorker.run('jsonPath', { source, query: keyword, after: resume?.after })
+        : await searchWorker.run('search', {
+          source, query: keyword, caseSensitive: exact, regex, offset: resume?.offset,
+        }, regex ? REGEX_TIMEOUT : 30000);
       if (generation !== searchGeneration) return;
       matchTotal.value = result.total;
       searchState.value = result.total ? undefined : 'noMatches';
@@ -442,9 +465,10 @@ watch([searchOpen, searchMode, searchTarget, searchData, query, caseSensitive, u
 }, { flush: 'sync' });
 
 async function navigateSearch(direction: number) {
-  if (!matchTotal.value) return;
+  if (!matchTotal.value || replacing.value) return;
   const generation = searchGeneration;
   const navigation = ++navigationGeneration;
+  navigating.value = true;
   const slot = searchTarget.value;
   const index = (matchIndex.value + direction + matchTotal.value) % matchTotal.value;
   matchIndex.value = index;
@@ -459,6 +483,51 @@ async function navigateSearch(direction: number) {
       if (view[slot]?.kind === 'search') delete view[slot];
       searchState.value = describe(error);
     }
+  } finally {
+    if (generation === searchGeneration && navigation === navigationGeneration) navigating.value = false;
+  }
+}
+
+async function replaceSearch(all: boolean) {
+  if (!canReplace.value) return;
+  const generation = searchGeneration;
+  const slot = searchTarget.value;
+  const original = searchData.value;
+  const index = all ? undefined : matchIndex.value;
+  const pathSearch = searchMode.value === 'path';
+  replacing.value = true;
+  notice.value = undefined;
+  try {
+    const result = await searchWorker.run('replace', { value: replacement.value, index },
+      !pathSearch && useRegex.value ? REGEX_TIMEOUT : 30000);
+    if (generation !== searchGeneration) return;
+    if (result.document) {
+      const data = await prepareDocument(result.document);
+      if (generation !== searchGeneration) return;
+      const { from, to, end } = result.change;
+      if (index !== undefined) {
+        searchResume = {
+          offset: end + (from === to ? 1 : 0),
+          after: { index, match: { from, to: end } },
+        };
+      }
+      const applied = paneEditors[slot]?.replaceRange(original.text, { from, to }, data.text.slice(from, end));
+      if (!applied) return;
+    } else if (!all) {
+      replacing.value = false;
+      void navigateSearch(1);
+    }
+    notice.value = { key: 'replaced', count: result.count };
+  } catch (error) {
+    if (generation !== searchGeneration || wasCancelled(error)) return;
+    const failure = describe(error);
+    if (failure.code === 'workerTimeout' || failure.code === 'workerInterrupted' || failure.code === 'staleMatch') {
+      searchRevision.value++;
+    }
+    notice.value = { failure };
+  } finally {
+    searchResume = undefined;
+    if (generation === searchGeneration) replacing.value = false;
   }
 }
 
@@ -503,6 +572,7 @@ onUnmounted(() => {
   window.removeEventListener('contextmenu', clearContextTarget, true);
   browser?.runtime?.onMessage?.removeListener(handleContextCommand);
   clearTimeout(searchTimer);
+  searchGeneration++;
   for (const worker of [engine, searchWorker, nodeWorker, exporter, ...Object.values(importers)]) worker.cancel();
 });
 </script>
@@ -571,13 +641,19 @@ onUnmounted(() => {
         <label class="search-option"><input v-model="useRegex" type="checkbox">{{ t('search.regex') }}</label>
       </template>
       <span aria-live="polite" class="position-label">{{ searchMessage || (matchTotal ? positionLabel(matchIndex + 1, matchTotal) : '') }}</span>
-      <button type="button" :disabled="!matchTotal" @click="navigateSearch(-1)">{{ t('search.previous') }}</button>
-      <button type="button" :disabled="!matchTotal" @click="navigateSearch(1)">{{ t('search.next') }}</button>
+      <button type="button" :disabled="!matchTotal || replacing" @click="navigateSearch(-1)">{{ t('search.previous') }}</button>
+      <button type="button" :disabled="!matchTotal || replacing" @click="navigateSearch(1)">{{ t('search.next') }}</button>
       <button type="button" @click="searchOpen = false">{{ t('search.close') }}</button>
       <div v-if="pathMatch" class="path-result">
         <code :title="pathMatch.path">{{ pathMatch.path }}</code>
         <button type="button" @click="copyPathMatch('path')">{{ t('jsonPath.copyPath') }}</button>
         <button type="button" @click="copyPathMatch('value')">{{ t('jsonPath.copyValue') }}</button>
+      </div>
+      <div class="replacement-row">
+        <textarea v-model="replacement" rows="1" :disabled="replacing" :aria-label="t('search.replacement')"
+          :placeholder="t(searchMode === 'path' ? 'jsonPath.replacementPlaceholder' : 'search.replacementPlaceholder')"></textarea>
+        <button type="button" :disabled="!canReplace" @click="replaceSearch(false)">{{ t('search.replaceCurrent') }}</button>
+        <button type="button" :disabled="!canReplace" @click="replaceSearch(true)">{{ t('search.replaceAll') }}</button>
       </div>
     </div>
 
@@ -595,6 +671,7 @@ onUnmounted(() => {
 
     <div class="panes">
       <DocumentPane v-for="pane in currentPanes" :key="pane" :title="t(`panes.${pane}`)"
+        :ref="instance => paneEditors[pane] = (instance as InstanceType<typeof DocumentPane> | null) ?? undefined"
         :text="visibleData(pane).text" :wrap-columns="visibleData(pane).wrapColumns" :file-name="documents[pane].name"
         :allow-file="pane !== 'output'"
         :changes="pane === 'left' || pane === 'right' ? differenceMarks[pane] : undefined"

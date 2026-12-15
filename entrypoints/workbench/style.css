@@ -12,8 +12,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, input, select { font: inherit; color: inherit; }
-button, select, input[type="search"] {
+button, input, select, textarea { font: inherit; color: inherit; }
+button, select, input[type="search"], .replacement-row textarea {
   min-height: 34px;
   padding: 5px 11px;
   border: 1px solid var(--border);
@@ -112,6 +112,8 @@ button.primary:enabled:hover { background: #b0f0df; }
 .search-bar input[type="search"] { flex: 1; min-width: 120px; }
 .path-result { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; }
 .path-result code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replacement-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 7px; width: 100%; }
+.replacement-row textarea { flex: 1; min-width: min(160px, 100%); resize: vertical; }
 .search-option { gap: 5px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 input[type="checkbox"] { accent-color: var(--accent); }
 .position-label { font: 12px Consolas, monospace; color: var(--muted); padding: 0 3px; }

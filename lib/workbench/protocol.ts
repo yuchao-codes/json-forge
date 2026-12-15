@@ -2,6 +2,7 @@ import type { Comparison } from './diff.ts';
 import type { DocumentData, Source } from './document.ts';
 import type { Match } from './search.ts';
 import type { JsonLocation } from './json-path.ts';
+import type { ReplacementResult } from './replacement.ts';
 import type { MessageSchema } from '../i18n/workbench.ts';
 
 export type Transform = 'format' | 'minify' | 'escape' | 'unescape';
@@ -32,10 +33,11 @@ interface Commands {
   transform: { request: { operation: Transform; source: Source }; result: DocumentData };
   compare: { request: { left: Source; right: Source }; result: Comparison };
   export: { request: { source: Source }; result: Blob };
-  search: { request: { source: Source; query: string; caseSensitive: boolean; regex: boolean }; result: SearchResult };
-  jsonPath: { request: { source: Source; query: string }; result: SearchResult };
+  search: { request: { source: Source; query: string; caseSensitive: boolean; regex: boolean; offset?: number }; result: SearchResult };
+  jsonPath: { request: { source: Source; query: string; after?: Position }; result: SearchResult };
   jsonNode: { request: { source: Source; offset: number }; result: JsonLocation };
   position: { request: { index: number }; result: Position };
+  replace: { request: { value: string; index?: number }; result: ReplacementResult };
 }
 
 export type Command = keyof Commands;

@@ -32,6 +32,7 @@
     "unescape": "反转义"
   },
   "status": {
+    "replaced": "已替换 {formattedCount} 处。",
     "pathCopied": "已复制字段路径。",
     "nodeCopied": "已复制节点值。",
     "cancelled": "操作已取消。",
@@ -52,6 +53,11 @@
     "withLocation": "{message} {location}"
   },
   "search": {
+    "replacement": "替换内容",
+    "replacementPlaceholder": "输入替换文本，留空可删除",
+    "replaceCurrent": "替换当前",
+    "replaceAll": "全部替换",
+    "replacing": "替换中…",
     "open": "搜索",
     "label": "全文搜索",
     "scope": "搜索范围",
@@ -82,12 +88,14 @@
     "unfold": "展开"
   },
   "jsonPath": {
+    "replacementPlaceholder": "输入 JSON 值，例如 \"新名称\" 或 null",
     "open": "JSONPath 查询",
     "copyPath": "复制路径",
     "copyValue": "复制节点值",
     "cursorHint": "复制编辑器光标所在的 JSON 节点。"
   },
   "errors": {
+    "invalidJsonReplacement": "请输入有效的 JSON 值作为替换内容。",
     "invalidJsonPath": "第 {column} 列附近的 JSONPath 无效或暂不支持。",
     "jsonPathLimit": "JSONPath 操作达到文档大小或查询复杂度上限。",
     "noJsonNode": "请将光标放在 JSON 字段名或值上。",

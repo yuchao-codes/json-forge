@@ -359,4 +359,31 @@ export class JsonPathSearch {
     const node = this.#matches[index];
     return node && location(node);
   }
+
+  *replacementMatches(index?: number): Generator<Match, void> {
+    if (index !== undefined) {
+      const node = this.#matches[index];
+      if (node) yield node;
+      return;
+    }
+    // A selected parent absorbs selections of its descendants. The same node may appear twice.
+    const ordered = this.#matches.slice().sort((a, b) => a.from - b.from || b.to - a.to);
+    let end = 0;
+    for (const node of ordered) {
+      if (node.from < end) continue;
+      yield node;
+      end = node.to;
+    }
+  }
+
+  indexAfterReplacement(index: number, range: Match): number {
+    if (!this.total) return 0;
+    index %= this.total;
+    for (let checked = 0; checked < this.total; checked++) {
+      const match = this.#matches[index]!;
+      if (match.from !== range.from || match.to !== range.to) return index;
+      index = (index + 1) % this.total;
+    }
+    return index;
+  }
 }

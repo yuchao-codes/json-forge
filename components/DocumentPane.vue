@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
 import { json } from '@codemirror/lang-json';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
@@ -226,6 +226,20 @@ function captureContextTarget(event: MouseEvent) {
 function copyNode(kind: CopyNodeKind) {
   if (view) emit('copyNode', kind, view.state.selection.main.from);
 }
+
+function replaceRange(original: Text, { from, to }: Match, insert: Text): boolean {
+  if (!view || view.state.doc !== original) return false;
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from },
+    scrollIntoView: true,
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input.replace',
+  });
+  return true;
+}
+
+defineExpose({ replaceRange });
 </script>
 
 <template>
