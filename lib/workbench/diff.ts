@@ -48,7 +48,7 @@ async function normalize(source: Source, side: 'left' | 'right') {
 }
 
 export async function compareJson(leftSource: Source, rightSource: Source,
-  limits = { timeout: 3000, maxEditLength: 1600 }): Promise<Comparison> {
+  limits = { timeout: 12000, maxEditLength: 12000 }): Promise<Comparison> {
   // The combined budget bounds line tokenization before jsdiff's limits take effect.
   const left = await normalize(leftSource, 'left');
   const right = await normalize(rightSource, 'right');
