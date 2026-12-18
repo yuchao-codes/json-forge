@@ -13,7 +13,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
-button, select, input[type="search"], .replacement-row textarea {
+button, select, input[type="search"], .replacement-row textarea, .tab-title-form input {
   min-height: 34px;
   padding: 5px 11px;
   border: 1px solid var(--border);
@@ -48,6 +48,36 @@ button:disabled { opacity: .42; cursor: default; }
 }
 .brand { gap: 10px; }
 .brand h1 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.045em; white-space: nowrap; }
+.tab-title-editor { position: relative; display: flex; align-items: center; }
+.tab-title-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.pencil-icon { display: block; width: 18px; height: 18px; }
+.tab-title-form {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 7px);
+  inset-inline-start: 0;
+  display: grid;
+  gap: 8px;
+  width: min(250px, calc(100vw - 42px));
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #0006;
+  font-size: 13px;
+}
+.tab-title-form input { min-width: 0; width: 100%; }
+.tab-title-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .brand-mark {
   display: grid;
   place-items: center;
@@ -223,6 +253,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 
 @media (max-width: 460px) {
+  .tab-title-form { inset-inline-start: -120px; }
   .header-actions { margin-left: 0; }
   .toolbar-group { flex-wrap: wrap; }
 }

@@ -174,15 +174,12 @@ export function scanJson(text: string, visitor?: JsonVisitor, append?: (value: s
 }
 
 export function unescapeText(text: string): string {
-  if (/^[\x20\t\r\n]*"/.test(text)) {
-    try {
-      const value: unknown = JSON.parse(text);
-      if (typeof value === 'string') return value;
-    } catch {
-      // Report malformed literals and non-string input with the same guidance.
-    }
+  try {
+    const literal = /^[\x20\t\r\n]*"/.test(text) ? text : '"' + text + '"';
+    return JSON.parse(literal) as string;
+  } catch {
+    throw new WorkbenchError('invalidJsonString');
   }
-  throw new WorkbenchError('invalidJsonString');
 }
 
 export function escapeText(text: string): string {

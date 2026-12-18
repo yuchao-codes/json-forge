@@ -1,5 +1,9 @@
 {
   "ui": {
+    "cancelTabTitle": "取消",
+    "renameTab": "修改浏览器标签页名称",
+    "tabTitle": "标签页名称",
+    "saveTabTitle": "保存",
     "language": "语言",
     "mode": "工作台模式",
     "transform": "转换",
@@ -119,7 +123,7 @@
     "missingArrayDelimiter": "数组元素后缺少逗号或闭合符号。",
     "extraRootValue": "JSON 只能包含一个顶层值。",
     "incompleteJson": "JSON 输入不完整。",
-    "invalidJsonString": "请输入带双引号的合法 JSON 字符串。",
+    "invalidJsonString": "请输入合法的 JSON 字符串或转义后的字符串内容。",
     "diffSizeLimit": "对比未完成，两侧格式化后的文本超过本次处理预算。",
     "diffWorkLimit": "对比未完成，已达到时间或差异数量上限。",
     "invalidQueryLength": "搜索词须为 1 到 1024 个字符。",

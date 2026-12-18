@@ -45,6 +45,12 @@ type Notice =
   | { failure: Failure; slot?: Slot };
 
 const { t, n, locale } = useWorkbenchI18n();
+const defaultTabTitle = 'JSON Forge';
+const titleEditor = ref<HTMLDivElement>();
+const titleButton = ref<HTMLButtonElement>();
+const titleInput = ref<HTMLInputElement>();
+const titleOpen = ref(false);
+const titleDraft = ref('');
 const emptyDocument: EditorDocument = { text: Text.empty, wrapColumns: 0 };
 const actions: Transform[] = ['format', 'minify', 'escape', 'unescape'];
 const mode = ref<Mode>('transform');
@@ -549,10 +555,41 @@ function setMode(next: Mode) {
   notice.value = undefined;
 }
 
+async function toggleTitleEditor() {
+  if (titleOpen.value) {
+    closeTitleEditor();
+    return;
+  }
+  titleDraft.value = document.title;
+  titleOpen.value = true;
+  await nextTick();
+  titleInput.value?.focus();
+  titleInput.value?.select();
+}
+
+function closeTitleEditor(restoreFocus = true) {
+  titleOpen.value = false;
+  if (restoreFocus) titleButton.value?.focus();
+}
+
+function saveTabTitle() {
+  document.title = titleDraft.value.trim() || defaultTabTitle;
+  closeTitleEditor();
+}
+
+function dismissTitleEditor(event: PointerEvent) {
+  if (titleOpen.value && event.target instanceof Node && !titleEditor.value?.contains(event.target)) {
+    closeTitleEditor(false);
+  }
+}
+
 function keyboard(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
     event.preventDefault();
     void openSearch();
+  } else if (event.key === 'Escape' && titleOpen.value) {
+    event.preventDefault();
+    closeTitleEditor();
   } else if (event.key === 'Escape' && searchOpen.value) {
     event.preventDefault();
     searchOpen.value = false;
@@ -561,6 +598,7 @@ function keyboard(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', keyboard);
+  window.addEventListener('pointerdown', dismissTitleEditor);
   window.addEventListener('contextmenu', clearContextTarget, true);
   if (!browser?.runtime?.id) return;
   browser.runtime.onMessage.addListener(handleContextCommand);
@@ -569,6 +607,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', keyboard);
+  window.removeEventListener('pointerdown', dismissTitleEditor);
   window.removeEventListener('contextmenu', clearContextTarget, true);
   browser?.runtime?.onMessage?.removeListener(handleContextCommand);
   clearTimeout(searchTimer);
@@ -580,7 +619,27 @@ onUnmounted(() => {
 <template>
   <main class="workbench">
     <header class="masthead">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">{ }</span><h1>JSON Forge</h1></div>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">{ }</span><h1>{{ defaultTabTitle }}</h1>
+        <div ref="titleEditor" class="tab-title-editor">
+          <button ref="titleButton" type="button" class="tab-title-button" :aria-label="t('ui.renameTab')"
+            :title="t('ui.renameTab')" :aria-expanded="titleOpen" :aria-controls="titleOpen ? 'tab-title-form' : undefined"
+            @click="toggleTitleEditor">
+            <svg class="pencil-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m14.5 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" />
+            </svg>
+          </button>
+          <form v-if="titleOpen" id="tab-title-form" class="tab-title-form" @submit.prevent="saveTabTitle">
+            <label for="tab-title">{{ t('ui.tabTitle') }}</label>
+            <input id="tab-title" ref="titleInput" v-model="titleDraft" type="text" :placeholder="defaultTabTitle">
+            <div class="tab-title-actions">
+              <button type="button" @click="closeTitleEditor()">{{ t('ui.cancelTabTitle') }}</button>
+              <button type="submit" class="primary">{{ t('ui.saveTabTitle') }}</button>
+            </div>
+          </form>
+        </div>
+      </div>
       <nav class="mode-switch" :aria-label="t('ui.mode')">
         <button type="button" :aria-pressed="mode === 'transform'" @click="setMode('transform')">{{ t('ui.transform') }}</button>
         <button type="button" :aria-pressed="mode === 'compare'" @click="setMode('compare')">{{ t('ui.compareMode') }}</button>

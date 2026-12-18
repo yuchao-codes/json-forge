@@ -1,5 +1,9 @@
 {
   "ui": {
+    "cancelTabTitle": "取消",
+    "renameTab": "變更瀏覽器分頁名稱",
+    "tabTitle": "分頁名稱",
+    "saveTabTitle": "儲存",
     "language": "語言",
     "mode": "工作台模式",
     "transform": "轉換",
@@ -119,7 +123,7 @@
     "missingArrayDelimiter": "陣列元素後缺少逗號或右中括號。",
     "extraRootValue": "JSON 只能包含一個頂層值。",
     "incompleteJson": "JSON 輸入不完整。",
-    "invalidJsonString": "請輸入以雙引號括住的有效 JSON 字串。",
+    "invalidJsonString": "請輸入有效的 JSON 字串或逸出後的字串內容。",
     "diffSizeLimit": "比對未完成，兩側格式化後的文字超過比對容量上限。",
     "diffWorkLimit": "比對未完成，已達時間或差異數量上限。",
     "invalidQueryLength": "搜尋詞須為 1 到 1024 個字元。",

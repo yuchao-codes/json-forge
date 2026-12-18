@@ -84,9 +84,13 @@ test('strict syntax rejects malformed numbers, strings, delimiters and extra val
 test('unescapes exactly once and retains arbitrary string contents', () => {
   const text = '引号"\\ \r\n\t😃\u0000\ud800 ';
   assert.equal(unescapeText(escapeText(text)), text);
+  assert.equal(unescapeText(escapeText(text).slice(1, -1)), text);
+  assert.equal(unescapeText('  plain text  '), '  plain text  ');
+  assert.equal(unescapeText('  "quoted"  '), 'quoted');
   assert.equal(unescapeText(JSON.stringify(JSON.stringify(text))), JSON.stringify(text));
   assert.throws(() => unescapeText('{"k":"x"}'), { detail: { code: 'invalidJsonString' } });
   assert.throws(() => unescapeText('"\\q"'), { detail: { code: 'invalidJsonString' } });
+  assert.throws(() => unescapeText('\\q'), { detail: { code: 'invalidJsonString' } });
 });
 
 test('large escaping is byte-for-byte equivalent across a surrogate-pair boundary', () => {

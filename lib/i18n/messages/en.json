@@ -1,5 +1,9 @@
 {
   "ui": {
+    "cancelTabTitle": "Cancel",
+    "renameTab": "Rename this browser tab",
+    "tabTitle": "Tab name",
+    "saveTabTitle": "Save",
     "language": "Language",
     "mode": "Workbench mode",
     "transform": "Transform",
@@ -119,7 +123,7 @@
     "missingArrayDelimiter": "Expected a comma or a closing bracket.",
     "extraRootValue": "JSON can contain only one top-level value.",
     "incompleteJson": "The JSON input is incomplete.",
-    "invalidJsonString": "Enter a valid JSON string enclosed in double quotes.",
+    "invalidJsonString": "Enter a valid JSON string or escaped string content.",
     "diffSizeLimit": "The formatted documents exceed the size limit for comparison.",
     "diffWorkLimit": "Comparison reached its time or difference limit.",
     "invalidQueryLength": "The search query must contain 1 to 1,024 characters.",
